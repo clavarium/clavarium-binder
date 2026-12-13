@@ -33,7 +33,7 @@ binder, 64 not understood.
 | Command | MCP tool | Who |
 |---|---|---|
 | `binder` | `lists()` | anyone: the lists given to them |
-| `binder show LIST [--state S] [--mine] [--archived]` | `show` | read |
+| `binder show LIST [--state S] [--mine] [--archived] [--changed-since DAY] [--quiet-for DAYS]` (`binder list LIST`, `--since DAY`: the same) | `show` (`since`: the same as `changedSince`) | read |
 | `binder get ID` | `get` | read |
 | `binder search TEXT` | `search` | read |
 | `binder add LIST TITLE [...]` | `add` | change |
@@ -43,6 +43,16 @@ binder, 64 not understood.
 | `binder attach ID KIND REF [TITLE]` | `attach` | change |
 | `binder detach ID WHAT` | `detach` | change |
 | `binder archive ID`, `binder restore ID` | `archive` | change |
+| `binder new TEMPLATE [TITLE]` (`binder new-list`: the same) | `new-list` | an agent's list, from a template |
+| `binder columns LIST add NAME [--after S\|--before S]`, `binder columns LIST rename OLD NEW` | `columns` | where a person allows it |
+| `binder field LIST add NAME [TYPE]`, `binder field LIST remove NAME` | `field` | where a person allows it; remove, a person's |
+
+`binder VERB --help` (or `binder help VERB`) prints that verb's help, the same text as its MCP tool,
+and does nothing else. An option the command does not know is refused (exit 64, with the verb's usage
+and the nearest option it knows), nothing asked; `--name=value` is the same as `--name value`; a word
+that starts with `-` comes after `--`. A list (`--owner`, `--field`) is given with commas, or by the
+option again; in MCP, `owner` is an array or a text with commas. The first plain `binder` since the
+machine started ends with three lines on what binder can do.
 
 `add` and `edit` take a `description` (`--description`): a few lines for a
 person, what the record is and why; Markdown-ish (paragraphs, `- ` lists,
