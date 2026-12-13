@@ -89,11 +89,11 @@ export function matrixMissing(l, r) {
 export function say(op, data, list, people = []) {
     switch (op) {
         case 'lists': return data.length === 0 ? 'You were given no list.'
-            : ['Your lists:', ...data.map((l) => `  ${l.title} [${l.id}]: ${l.count} record${l.count === 1 ? '' : 's'}, ${l.access === 'write' ? 'you may change it' : 'read only'}`),
+            : ['Your lists:', ...data.map((l) => `  ${l.title} [${l.id}]: ${l.count} record${l.count === 1 ? '' : 's'}, ${l.access === 'write' ? 'you may change it' : l.access === 'add' ? 'you may add to it, and see only what you added' : 'read only'}`),
                 'See one: binder show LIST'].join('\n');
         case 'show': {
             const { list: l, records } = data;
-            const out = [`${l.title} [${l.id}]${l.access === 'write' ? '' : ' (read only)'}: ${records.length} record${records.length === 1 ? '' : 's'}`];
+            const out = [`${l.title} [${l.id}]${l.access === 'write' ? '' : l.access === 'add' ? ' (add only: what you added)' : ' (read only)'}: ${records.length} record${records.length === 1 ? '' : 's'}`];
             for (const st of l.states) {
                 const here = records.filter((r) => r.state === st.id);
                 if (!here.length) continue;

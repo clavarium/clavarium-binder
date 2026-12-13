@@ -213,11 +213,15 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
 
     /* ---- reading, as `who` may ---- */
     const access = (list, who) => (isPerson(who) ? 'write' : list.access?.[who.id] ?? null);
+    /* ADD ONLY (13-12, a list of reports): an agent adds records and sees only those it added -- never another's, never
+       a change to one. A person sees them all. */
+    const seesRecord = (list, r, who) => access(list, who) !== 'add' || r.by === who.id;
     const listOf = (given, who, need = 'read') => {
         const g = oneLine(given, 100);
         const list = s.lists[g] ?? Object.values(s.lists).find((l) => l.title.toLowerCase() === g.toLowerCase() && !l.archived);
         if (!list || !access(list, who)) no(`no list ${g || '(none given)'} that you can see`);
-        if (need === 'write' && access(list, who) !== 'write') no(`you can read the list ${list.title}, not change it`);
+        if (need === 'add' && access(list, who) === 'add') return list;
+        if ((need === 'write' || need === 'add') && access(list, who) !== 'write') no(access(list, who) === 'add' ? `you may only add to the list ${list.title}` : `you can read the list ${list.title}, not change it`);
         return list;
     };
     const recordOf = (given, who, need = 'read') => {
@@ -225,8 +229,8 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         const r = s.records[id];
         if (!r) no(`no record #${id || '?'}`);
         const list = s.lists[r.list];
-        if (!list || !access(list, who)) no(`no record #${id}`);
-        if (need === 'write' && access(list, who) !== 'write') no(`you can read the list ${list.title}, not change it`);
+        if (!list || !access(list, who) || !seesRecord(list, r, who)) no(`no record #${id}`);
+        if (need === 'write' && access(list, who) !== 'write') no(access(list, who) === 'add' ? `you may only add to the list ${list.title}` : `you can read the list ${list.title}, not change it`);
         return { r, list };
     };
     const stateOf = (list, given) => {
@@ -241,7 +245,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
     /* What a list looks like to `who`. */
     const shownList = (l, who) => ({ id: l.id, title: l.title, template: l.template, view: l.view, states: l.states, fields: l.fields, access: access(l, who),
         ...(isPerson(who) ? { grants: l.access ?? {} } : {}), ...(l.archived ? { archived: true } : {}),
-        count: Object.values(s.records).filter((r) => r.list === l.id && !r.archived).length });
+        count: Object.values(s.records).filter((r) => r.list === l.id && !r.archived && seesRecord(l, r, who)).length });
 
     /* Whether a record's title, description or notes hold `q` (lower case). */
     /* The store's settings, as they are now (a store from before them has the defaults). */
@@ -277,7 +281,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             const quietMs = Number.isFinite(Number(quietFor)) && Number(quietFor) > 0 ? Number(quietFor) * 86400000 : null;
             const done = list.states.find((x) => x.done);
             const movedAt = (r) => Date.parse(r.changed ?? r.created ?? '');
-            const records = Object.values(s.records).filter((r) => r.list === list.id && !!r.archived === !!archived
+            const records = Object.values(s.records).filter((r) => r.list === list.id && !!r.archived === !!archived && seesRecord(list, r, w)
                 && (!st || r.state === st.id) && (!mine || r.owners.includes(w.id))
                 && (!q || said(r, q))
                 && (sinceT === null || !Number.isFinite(sinceT) || movedAt(r) >= sinceT)
@@ -296,7 +300,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             const w = whoOf(who);
             const q = oneLine(text, 100).toLowerCase();
             if (!q) no('say what to look for');
-            return Object.values(s.records).filter((r) => { const l = s.lists[r.list]; return l && !l.archived && access(l, w)
+            return Object.values(s.records).filter((r) => { const l = s.lists[r.list]; return l && !l.archived && access(l, w) && seesRecord(l, r, w)
                 && (said(r, q) || Object.values(r.fields).some((v) => String(v).toLowerCase().includes(q))); })
                 .slice(0, 50);
         },
@@ -424,13 +428,13 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             save(); log(w, 'retype', { list: list.id, change });
             return list;
         },
-        /* access: "read", "write", or null to take it back. */
+        /* access: "read", "write", "add" (adds, sees only its own), or null to take it back. */
         grant(given, whoId, level, who) {
             const w = whoOf(who);
             if (!isPerson(w)) no('only a person gives access');
             const list = listOf(given, w);
             const id = oneLine(whoId, 100); if (!id) no('say to whom');
-            if (level !== null && level !== 'read' && level !== 'write') no('access is read, write, or none');
+            if (level !== null && level !== 'read' && level !== 'write' && level !== 'add') no('access is read, write, add, or none');
             list.access ??= {};
             if (level === null) delete list.access[id]; else list.access[id] = level;
             save(); log(w, 'grant', { list: list.id, change: { to: id, access: level } });
@@ -478,9 +482,11 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         /* ---- records ---- */
         add(given, { title, description, state, fields, owners, due, remindBefore, note } = {}, who) {
             const w = whoOf(who);
-            const list = listOf(given, w, 'write');
+            const list = listOf(given, w, 'add');
             const t = whole(oneLine(title, Infinity), 'a title', TITLE_MAX); if (!t) no('a record needs a title');
             if (Object.values(s.records).filter((r) => r.list === list.id).length >= RECORDS_MAX) no(`${RECORDS_MAX} records in a list at most`);
+            const adds = access(list, w) === 'add';
+            if (adds && (owners || state)) no(`you may only add to the list ${list.title}: a title, a description, its fields, a note`);
             const st = state ? stateOf(list, state) : list.states[0];
             const approved = isPerson(w) && past(list, st.id);
             if (!approved && past(list, st.id)) no(`only a person approves: add it as ${list.states[0].name}`);

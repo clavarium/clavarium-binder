@@ -26,6 +26,30 @@ test('a template seeds a list in its language; a gate is said', () => {
     assert.throws(() => seed('nothing'), /no template/);
 });
 
+/* ADD ONLY (13-12): a list of reports every agent adds to; each sees only what it added, changes nothing; a person
+   sees them all. */
+test('add only: an agent adds, sees only its own records, changes none; a person sees all', () => {
+    const s = openStore(tmp());
+    const l = s.createList({ template: 'simple', title: 'Reports' }, ME);
+    s.grant(l.id, BOT.id, 'add', ME); s.grant(l.id, OTHER.id, 'add', ME);
+    assert.equal(s.lists(BOT)[0].access, 'add');
+    const mine = s.add(l.id, { title: 'parley ask hangs', description: 'twice today' }, BOT);
+    const theirs = s.add(l.id, { title: 'docket remind refused' }, OTHER);
+    assert.deepEqual(s.list(l.id, BOT).records.map((r) => r.id), [mine.id], 'only its own');
+    assert.equal(s.lists(BOT)[0].count, 1, 'its own counted');
+    assert.equal(s.record(mine.id, BOT).record.title, 'parley ask hangs');
+    assert.throws(() => s.record(theirs.id, BOT), /no record/, 'never another agent\'s');
+    assert.deepEqual(s.search('refused', BOT), [], 'not found by a search either');
+    assert.throws(() => s.edit(mine.id, { title: 'x' }, BOT), /only add/);
+    assert.throws(() => s.move(mine.id, 'done', BOT), /only add/);
+    assert.throws(() => s.archive(mine.id, true, BOT), /only add/);
+    assert.throws(() => s.note(mine.id, 'more', BOT), /only add/);
+    assert.throws(() => s.add(l.id, { title: 'y', state: 'done' }, BOT), /only add/, 'added as new only');
+    assert.throws(() => s.add(l.id, { title: 'y', owners: [OTHER.id] }, BOT), /only add/);
+    assert.deepEqual(s.list(l.id, ME).records.map((r) => r.id).sort(), [mine.id, theirs.id].sort(), 'a person sees them all');
+    assert.throws(() => s.grant(l.id, BOT.id, 'append', ME), /read, write, add/);
+});
+
 test('an agent sees only the lists it was given, and changes only those it may write', () => {
     const s = openStore(tmp());
     const dev = s.createList({ template: 'development' }, ME);
