@@ -16,6 +16,8 @@ owners, a due date (with an optional lead reminder a few days before it), and it
     binder attach 12 branch site:dark-mode
     binder move 12 Doing           past a gate, only once a person approved it
 
+Each verb says how it is used: `binder add --help`.
+
 The description is for a person, read at a glance: short and clear, what it is
 and why, in 1 to 3 lines (paragraphs, `- ` lists, `**bold**` and links are
 shown as such; 4000 characters at most). An agent writes one for each record it

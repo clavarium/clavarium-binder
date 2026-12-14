@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../server/store.mjs';
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
-import { ask, asked, TOOLS } from '../server/binder.mjs';
+import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf } from '../server/binder.mjs';
 import { say } from '../host/binder-host.mjs';
 import { blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
 import { DESCRIPTION_MAX, AGENT_LISTS_MAX, AGENT_LISTS_DEFAULT } from '../server/store.mjs';
-import { run, read } from '../bin/binder.mjs';
+import { run, read, HELP, helpOf } from '../bin/binder.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'binder-'));
 const ME = { id: 'person:owner', kind: 'person', name: 'Owner' };
@@ -317,6 +317,121 @@ test('the keeper answers an agent through its folder, as the folder says who it 
         const cli = await run(['note', '1', 'it', 'works'], { env: { BINDER_DIR: side }, wait: 3000 });
         assert.equal(cli.code, 0, cli.err);
         assert.equal(k.store.record('1', ME).record.notes[0].by.id, BOT.id);
+    } finally { clearInterval(timer); }
+});
+
+test('the command line: an option it does not know is refused, --help never acts, nothing is asked', async () => {
+    const side = tmp();
+    const say = (...argv) => run(argv, { env: { BINDER_DIR: side }, wait: 100 });
+    /* Until 0.1.67-next.1, "--owners me" was dropped and the card added with no owner. */
+    let r = await say('add', 'L', 't', '--owners', 'me');
+    assert.equal(r.code, 64);
+    assert.match(r.err, /^binder add does not know --owners; did you mean --owner\? Usage: binder add LIST "title" \[/);
+    assert.match(r.err, /More: binder add --help\.\n$/);
+    assert.match((await say('add', 'L', 't', '--title', 'x')).err, /does not know --title \(it knows --description,/);
+    assert.match((await say('edit', '3', '--state', 'done')).err, /binder move ID STATE/);
+    assert.match((await say('show', 'L', '--mine=yes')).err, /--mine takes no value/);
+    assert.match((await say('edit', '3', '--due', 'a', '--due', 'b')).err, /--due is given twice/);
+    assert.match((await say('get', '3', '-x')).err, /binder get does not know -x \(it takes no option\)/);
+    assert.match((await say('lists', 'extra')).err, /binder alone lists; it takes nothing else/);
+    assert.match((await say('ad', 'L', 't')).err, /^Unknown: ad\. Did you mean add\?/);
+    /* --help, -h, help VERB: that verb's help, exit 0, nothing asked -- even with every word of an add. */
+    for (const argv of [['add', '--help'], ['add', 'L', 'title', '--owner', 'me', '-h'], ['help', 'add']]) assert.deepEqual(await say(...argv), { code: 0, out: helpOf('add'), err: '' }, argv.join(' '));
+    for (const verb of [...Object.keys(VERBS), ...Object.keys(ALIASES)]) assert.equal((await say(verb, '--help')).out, helpOf(verb), verb);
+    assert.equal((await say('--help')).out, `${HELP}\n`);
+    assert.equal((await say('help')).out, `${HELP}\n`);
+    assert.equal((await say('-h')).out, `${HELP}\n`);
+    assert.equal(helpOf('list'), helpOf('show'));
+    assert.equal(existsSync(join(side, 'asks.jsonl')), false, 'nothing was asked');
+    /* After --, all is words: a title may start with "-", and say "--help". */
+    assert.deepEqual(read(['add', 'L', '--', '-5 degrees', '--help'])[1].title, '-5 degrees --help');
+    assert.equal((await say('add', 'L', '--', '-h')).code, 3, 'asked (nobody keeps it here), not helped');
+});
+
+test('the command line: every form of the help still read; lists as commas or again; --name=value; the other names', () => {
+    /* Each form "binder --help" gave before the convention. */
+    const forms = [
+        [[], 'lists'], [['lists'], 'lists'], [['people'], 'people'], [['get', '#12'], 'get'], [['search', 'dark', 'mode'], 'search'],
+        [['show', 'L', '--state', 'S', '--mine', '--archived', '--changed-since', '2026-11-04', '--quiet-for', '7'], 'show'],
+        [['add', 'L', 'title', '--description', 'd', '--state', 'S', '--due', '2026-11-04', '--remind-before', '3', '--owner', 'me', '--note', 'n', '--field', 'a=1'], 'add'],
+        [['edit', '3', '--title', 't', '--description', 'd', '--due', 'none', '--remind-before', 'none', '--repeat', '7', '--urgency-from', 'none', '--course', 'none', '--start', 'none', '--owner', 'me,person:x', '--field', 'a=1', '--cover', 'none'], 'edit'],
+        [['move', '3', 'done', '--next', '2026-12-01'], 'move'], [['note', '3', 'a', 'fact'], 'note'], [['note', '3', '--delete', '2'], 'edit-note'],
+        [['attach', '12', 'mail', 'mail:box/ID@example.com', 'Quote · Ann'], 'attach'], [['detach', '12', 'x'], 'detach'],
+        [['archive', '3'], 'archive'], [['restore', '3'], 'archive'], [['new', 'batches', 'Lots'], 'create-list'], [['retype', 'L', 'priorities'], 'retype'],
+        [['field', 'L', 'add', 'Born', 'date'], 'field'], [['field', 'L', 'remove', 'Born'], 'field'],
+        [['archive-list', 'L'], 'archive-list'], [['restore-list', 'L'], 'archive-list'],
+        [['columns', 'L', 'add', 'Review', '--after', 'doing'], 'columns'], [['columns', 'L', 'rename', 'Old', 'New'], 'columns'],
+    ];
+    for (const [argv, op] of forms) assert.equal(read(argv)[0], op, argv.join(' '));
+    /* A list: commas, or the option again; both at once. */
+    assert.deepEqual(read(['add', 'L', 't', '--owner', 'me', '--owner', 'person:x'])[1].owners, ['me', 'person:x']);
+    assert.deepEqual(read(['add', 'L', 't', '--owner', 'me,person:x'])[1].owners, ['me', 'person:x']);
+    assert.deepEqual(read(['edit', '3', '--owner=none'])[1].owners, []);
+    assert.deepEqual(read(['add', 'L', 't', '--field', 'urgence=80', '--field', 'importance=70'])[1].fields, { urgence: '80', importance: '70' });
+    assert.deepEqual(read(['add', 'L', 't', '--field', 'urgence=80,importance=70'])[1].fields, { urgence: '80', importance: '70' });
+    assert.deepEqual(read(['add', 'L', 't', '--field', 'town=Paris, France'])[1].fields, { town: 'Paris, France' }, 'a comma in a value stays');
+    assert.ok(read(['add', 'L', 't', '--field', 'nothing']).refused);
+    assert.equal(read(['add', 'L', 't', '--description=a = b'])[1].description, 'a = b');
+    /* The other names: list = show, new-list = new, --since = --changed-since. */
+    assert.deepEqual(read(['list', 'L', '--since', '2026-11-04']), read(['show', 'L', '--changed-since', '2026-11-04']));
+    assert.deepEqual(read(['new-list', 'batches']), read(['new', 'batches']));
+    assert.deepEqual(read(['restore-list', 'L']), ['archive-list', { list: 'L', archived: false }]);
+    assert.ok(read(['show', 'L', '--since', 'a', '--changed-since', 'b']).refused);
+});
+
+test('one help per verb: the MCP description is its text, and every option the command takes is in its help and its tool', () => {
+    const camel = (o) => ({ '--field': 'fields', '--delete': 'delete' })[o] ?? o.slice(2).replace(/-(.)/g, (_, c) => c.toUpperCase());
+    for (const tool of TOOLS) {
+        const verb = Object.keys(VERBS).find((v) => VERBS[v].tool === tool.name);
+        assert.ok(verb, tool.name);
+        assert.equal(tool.description, VERBS[verb].text, tool.name);
+        for (const option of Object.keys(VERBS[verb].options)) assert.ok(tool.inputSchema.properties[camel(option)], `${option} of ${verb} has no ${camel(option)} in the MCP tool ${tool.name}`);
+    }
+    for (const [verb, v] of Object.entries(VERBS)) {
+        assert.ok(HELP.includes(v.short), `${verb} in binder --help`);
+        for (const u of v.usage) assert.ok(HELP.includes(u), `${u} in binder --help`);
+        for (const option of Object.keys(v.options)) assert.ok(helpOf(verb).includes(option), `${option} missing from binder ${verb} --help`);
+        /* The parser takes those and no other. */
+        for (const [option, kind] of Object.entries(v.options)) assert.doesNotMatch(read([verb, ...(kind === 'flag' ? [option] : [option, 'v'])]).refused ?? '', /does not know/, `${verb} ${option}`);
+        assert.match(read([verb, '--surely-not', 'v']).refused, /does not know --surely-not/);
+    }
+    for (const option of ['--dir', '--help', '--version']) assert.ok(HELP.includes(option), option);
+    for (const alias of Object.keys(ALIASES)) assert.ok(HELP.includes(`binder ${alias}`) || helpOf(alias).includes(`binder ${alias}`), alias);
+});
+
+test('MCP: lists as an array or with commas; the names the command uses; columns, fields and a note taken back', () => {
+    assert.deepEqual(asked('add', { list: 'L', title: 't', owner: ['me', 'person:x'] })[1].owners, ['me', 'person:x']);
+    assert.deepEqual(asked('add', { list: 'L', title: 't', owner: 'me, person:x' })[1].owners, ['me', 'person:x']);
+    assert.deepEqual(asked('edit', { id: '1', owner: '' })[1].owners, []);
+    assert.deepEqual(asked('edit', { id: '1', owner: [] })[1].owners, []);
+    assert.deepEqual(listOf(['a', ' b ']), ['a', 'b']);
+    assert.deepEqual(asked('new', { template: 'batches' }), asked('new-list', { template: 'batches' }));
+    assert.deepEqual(asked('restore', { id: '3' }), ['archive', { id: '3', restore: true }]);
+    assert.deepEqual(asked('restore-list', { list: 'L' }), ['archive-list', { list: 'L', archived: false }]);
+    assert.equal(asked('show', { list: 'L', since: '2026-11-04' })[1].changedSince, '2026-11-04');
+    assert.deepEqual(asked('note', { id: '3', delete: 2 }), ['edit-note', { id: '3', note: '2', text: '' }]);
+    assert.deepEqual(asked('columns', { list: 'L', add: 'Review', after: 'doing' }), read(['columns', 'L', 'add', 'Review', '--after', 'doing']));
+    assert.deepEqual(asked('columns', { list: 'L', rename: 'Old', to: 'New' }), read(['columns', 'L', 'rename', 'Old', 'New']));
+    assert.deepEqual(asked('field', { list: 'L', add: 'Born', type: 'date' }), read(['field', 'L', 'add', 'Born', 'date']));
+    assert.deepEqual(asked('field', { list: 'L', remove: 'Born' }), read(['field', 'L', 'remove', 'Born']));
+    assert.equal(new Set(TOOLS.map((t) => t.name)).size, TOOLS.length, 'one name each');
+});
+
+test('the digest: three lines after a plain "binder", only when the session has not seen it', async () => {
+    const store = tmp(); const side = tmp();
+    const k = keeper(store, { sides: () => [{ dir: side, who: BOT }] });
+    let first = true;
+    const digest = () => { const was = first; first = false; return was; };
+    assert.equal(DIGEST.split('\n').length, 3);
+    const timer = setInterval(() => k.pump(), 20);
+    try {
+        const one = await run([], { env: { BINDER_DIR: side }, wait: 3000, digest });
+        assert.equal(one.code, 0, one.err);
+        assert.ok(one.out.endsWith(`\n\n${DIGEST}\n`), one.out);
+        const two = await run([], { env: { BINDER_DIR: side }, wait: 3000, digest });
+        assert.equal(two.out.includes('About binder'), false);
+        const other = await run(['people'], { env: { BINDER_DIR: side }, wait: 3000, digest: () => true });
+        assert.equal(other.out.includes('About binder'), false, 'only after the lists');
     } finally { clearInterval(timer); }
 });
 

@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.1.67';
+export const VERSION = '0.1.68';
 export const FOLDER = '.binder';
 /* How long an ask waits for its answer. The keeper answers within a second or two. */
 export const WAIT_MS = 45_000;
@@ -89,45 +89,193 @@ export async function ask(dir, op, args = {}, { wait = WAIT_MS, every = 150 } = 
     }
 }
 
+/* ---- ONE HELP PER VERB ----
+   Each verb's text is said twice, never written twice: it is the MCP tool's description, and, under its
+   usage lines, what `binder VERB --help` prints (13-12: the two had drifted; an option the command took, such
+   as --lang, and a verb, columns, were nowhere in the help). `options`: every option the command takes for that
+   verb -- 'value', 'flag' (no value), or 'list' (given again, or comma-separated: each is kept); anything else
+   that looks like an option is refused (bin/binder.mjs), and a test checks each one is in its help. `short`:
+   its line in `binder --help`; `elsewhere`: an option said where it belongs; `notes`: lines under it there, and in its own help; `also`: a line more in its own
+   help. `tool`: its MCP tool, when it has one. */
+const TEMPLATE_NAMES = 'batches, development, customers, people, priorities, roadmap, simple';
+const FIELD_TYPES = 'text, number, date, link, photo';
+export const VERBS = {
+    lists: {
+        usage: ['binder'], also: 'binder lists is the same.',
+        short: 'your lists',
+        text: 'The lists you were given, with how many records each holds and whether you may change them.',
+        options: {}, tool: 'lists',
+    },
+    show: {
+        usage: ['binder show LIST [--state S] [--mine] [--archived] [--changed-since YYYY-MM-DD] [--quiet-for DAYS]'],
+        also: 'binder list LIST is the same; --since DAY is the same as --changed-since DAY.',
+        short: 'the records of a list, by state',
+        text: 'The records of a list, by state. Filter by state, only yours, by activity (changed since a day, or open and quiet for so many days).',
+        options: { '--state': 'value', '--mine': 'flag', '--archived': 'flag', '--changed-since': 'value', '--since': 'value', '--quiet-for': 'value' }, tool: 'show',
+    },
+    get: {
+        usage: ['binder get ID'],
+        short: 'one record: fields, notes, what is attached, its history',
+        text: 'One record whole: its fields, notes, what is attached, its history.',
+        options: {}, tool: 'get',
+    },
+    search: {
+        usage: ['binder search "text"'],
+        short: 'in every list you can see',
+        text: 'Records whose title, notes or fields hold a text, in every list you can see.',
+        options: {}, tool: 'search',
+    },
+    people: {
+        usage: ['binder people'],
+        short: 'who may carry a record (--owner ID): the person you work for, others, conversations',
+        text: 'Who may carry a record (its owner), by id: the person you work for, the other people, the conversations. "me" is yourself.',
+        options: {}, tool: 'people',
+    },
+    add: {
+        usage: ['binder add LIST "title" [--description "text"] [--state S] [--due DATE] [--remind-before DAYS] [--owner me] [--note "text"] [--field name=value]'],
+        also: '--owner A,B or --owner A --owner B; --field a=1 --field b=2, or --field a=1,b=2.',
+        short: 'add a record, with a description a person reads at a glance',
+        text: 'Add a record to a list (in its first state unless you say), with a short title and a description a person understands at a glance. You cannot add it approved: a person ticks it. On a priorities matrix, give its fields urgence and importance (0-100; also charge, delegabilite) and its owner -- "show" tells what each means.',
+        options: { '--description': 'value', '--state': 'value', '--due': 'value', '--remind-before': 'value', '--owner': 'list', '--note': 'value', '--field': 'list' }, tool: 'add',
+    },
+    edit: {
+        usage: ['binder edit ID [--title "t"] [--description "text"] [--due DATE|none] [--remind-before DAYS|none] [--repeat on|DAYS|none] [--urgency-from DATE|none] [--course "DAY U I EASE; ..."|none] [--start DATE|none] [--owner me|ID|me,ID|NAME|none] [--field name=value] [--cover PICTURE|none]'],
+        also: '--owner A,B or --owner A --owner B; --field a=1 --field b=2, or --field a=1,b=2.',
+        short: 'change a record',
+        notes: ['--cover: the picture the card is shown by: one attached (its ref), or a photo field'],
+        text: 'Change a record: title, description, fields, owners, due date, lead reminder, recurrence, cover picture (empty to remove it).',
+        elsewhere: { '--state': 'a record changes state with binder move ID STATE' },
+        options: { '--title': 'value', '--description': 'value', '--due': 'value', '--remind-before': 'value', '--repeat': 'value', '--urgency-from': 'value', '--course': 'value', '--start': 'value', '--owner': 'list', '--field': 'list', '--cover': 'value' }, tool: 'edit',
+    },
+    move: {
+        usage: ['binder move ID STATE [--next DATE]'],
+        short: 'past a gate, only what a person approved; a recurrent record reopens on done',
+        text: 'Put a record in another state of its list. Past a gate (an approval), only once a person approved it. A recurrent record moved to a done state does not close: it reopens with its due shifted to the next occurrence (or to "next").',
+        options: { '--next': 'value' }, tool: 'move',
+    },
+    note: {
+        usage: ['binder note ID "text"', 'binder note ID --delete N'],
+        short: 'a short note: a decision, a fact, a result; --delete N takes back note N of yours (its number in binder get)',
+        text: 'Add a short note to a record: a decision, a fact, a result. Talking with the person stays in the chat. A note of yours given by mistake is taken back by its number (delete).',
+        options: { '--delete': 'value' }, tool: 'note',
+    },
+    attach: {
+        usage: ['binder attach ID KIND REF ["title"]'],
+        short: 'KIND: message, file, asset, branch, commit, link, record, mail, event',
+        notes: ['attach the sources a card stands on, generously; never copy their text into it', 'a mail: its Tether ref, binder attach 12 mail "mail:box/ID@example.com" "Quote · Ann · 4 Nov"'],
+        text: 'Attach something to a record: a message of the chat, a file, an asset, a branch, a commit, a link, another record, a mail or a calendar event (its Tether ref). Give a title the card shows (a mail\'s subject and date, an event\'s title and time). Attach every source a card stands on -- the message that asked, the mail, the file, the commit -- generously, rather than copying its text into the card: the card stays short, the person opens the source in a tap, and you find it again later.',
+        options: {}, tool: 'attach',
+    },
+    detach: {
+        usage: ['binder detach ID WHAT'],
+        short: 'take back something attached (its ref or its id, as binder get shows it)',
+        text: 'Take back something attached to a record.',
+        options: {}, tool: 'detach',
+    },
+    archive: {
+        usage: ['binder archive ID', 'binder restore ID'],
+        short: 'a record out of its list, or back',
+        text: 'Archive a record (it leaves the list; found again with archived), or restore it.',
+        options: {}, tool: 'archive',
+    },
+    new: {
+        usage: ['binder new TEMPLATE ["title"]'], also: 'binder new-list is the same.',
+        short: 'a list of your own, when none you were given fits',
+        notes: [`TEMPLATE: ${TEMPLATE_NAMES}`],
+        text: `Make a list from a template (${TEMPLATE_NAMES}) when none you were given fits: it is given to you alone, and the person sees it. Batches: the work you propose; the person ticks what you may start.`,
+        options: {}, tool: 'new-list',
+    },
+    retype: {
+        usage: ['binder retype LIST TEMPLATE [--lang en|fr]'],
+        short: 'give an existing list another type (its view + fields), keeping every record',
+        text: 'Change a list\'s type: apply a template\'s view and add its missing fields (e.g. make a list a "priorities" matrix), keeping every record and what the list already has -- it never removes anything. Allowed only where a person turned on "fields an agent may change".',
+        options: { '--lang': 'value' }, tool: 'retype',
+    },
+    'archive-list': {
+        usage: ['binder archive-list LIST', 'binder restore-list LIST'],
+        short: 'a list you made out of your tabs, or back',
+        text: 'Archive a list you made (it leaves your tabs; a person still sees it and can restore or delete it), or restore it. You cannot delete a list; only a person does. Archived lists do not count against your few-lists limit.',
+        options: {}, tool: 'archive-list',
+    },
+    columns: {
+        usage: ['binder columns LIST add "Name" [--after STATE|--before STATE]', 'binder columns LIST rename "Old" "New"'],
+        short: 'add or rename a column (a state) of a list; never removes one',
+        text: 'Add a column (a state) to a list, at the end or after or before another, or rename one; every other column stays as it is, its gate too. An agent never removes a column. Allowed where a person left "columns an agent may change" on.',
+        options: { '--after': 'value', '--before': 'value' }, tool: 'columns',
+    },
+    field: {
+        usage: ['binder field LIST add NOM [TYPE]', 'binder field LIST remove NOM'],
+        short: 'add a field to a list, or remove one (a person only)',
+        notes: [`TYPE: ${FIELD_TYPES}; text by default`],
+        text: `Add a field to a list (${FIELD_TYPES}; text by default), keeping every other field. Removing one is a person's. Allowed only where a person turned on "fields an agent may change".`,
+        options: {}, tool: 'field',
+    },
+    serve: {
+        usage: ['binder serve [--store DIR] [--port N] [--side FOLDER=NAME] [--lang en|fr]'],
+        short: 'keep a binder yourself, with its page (no application)',
+        text: 'Keep a binder yourself, and show its page on this machine (127.0.0.1 only). --store: where it is kept (out of the agents\' reach); --side, again for each: an agent\'s folder and its name.',
+        options: { '--store': 'value', '--port': 'value', '--side': 'list', '--lang': 'value' },
+    },
+};
+/* Other words for a verb (rules 6 and 7 of the common convention): the verb named as the MCP tool is, or as
+   the other tools say it. The documented word stays the one shown first. */
+export const ALIASES = { list: 'show', 'new-list': 'new', restore: 'archive', 'restore-list': 'archive-list' };
+/* What binder can do, in three lines: said once by the first plain "binder" (bin/binder.mjs). */
+export const DIGEST = `About binder: lists kept with the person. A card: binder add LIST "title" --description "...", then note, attach, move it.
+Your own list: binder new TEMPLATE "name" (${TEMPLATE_NAMES}); past a gate, only what the person ticked.
+Each verb has its own help: binder VERB --help. (Said once.)`;
+
 /* ---- MCP ---- */
 const S = (description) => ({ type: 'string', description });
 const DESCRIBE = S('for a person, short and clear: what it is and why, 1 to 3 lines (Markdown-ish: "- " lists, **bold**, links); empty removes it. Never paste a source into it: attach the source (attach)');
+/* A list, as an array or as a text with commas: both taken (rule 4). */
+const LIST = (description) => ({ anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], description });
+const tool = (verb, inputSchema) => ({ name: VERBS[verb].tool, description: VERBS[verb].text, inputSchema });
 export const TOOLS = [
-    { name: 'lists', description: 'The lists you were given, with how many records each holds and whether you may change them.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'show', description: 'The records of a list, by state. Filter by state, only yours, by activity (changed since a day, or open and quiet for so many days).', inputSchema: { type: 'object', properties: { list: S('its name or id'), state: S('a state of the list'), mine: { type: 'boolean' }, archived: { type: 'boolean' }, changedSince: S('only records changed on or after this day (YYYY-MM-DD): what moved since'), quietFor: { type: 'integer', description: 'only records still open that have not changed in this many days: what has gone quiet' } }, required: ['list'] } },
-    { name: 'people', description: 'Who may carry a record (its owner), by id: the person you work for, the other people, the conversations. "me" is yourself.', inputSchema: { type: 'object', properties: {} } },
-    { name: 'get', description: 'One record whole: its fields, notes, what is attached, its history.', inputSchema: { type: 'object', properties: { id: S('the record number, as #12 or 12') }, required: ['id'] } },
-    { name: 'search', description: 'Records whose title, notes or fields hold a text, in every list you can see.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
-    { name: 'add', description: 'Add a record to a list (in its first state unless you say), with a short title and a description a person understands at a glance. You cannot add it approved: a person ticks it. On a priorities matrix, give its fields urgence and importance (0-100; also charge, delegabilite) and its owner -- "show" tells what each means.', inputSchema: { type: 'object', properties: { list: S('its name or id'), title: { type: 'string' }, description: DESCRIBE, state: { type: 'string' }, due: S('2026-11-04 or 2026-11-04 09:00'), remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7)' }, owner: S('who carries it: the person\'s id (see people), "me" for yourself, or a conversation id; two, comma-separated: the carrier, then the reinforcement (its share is the field delegabilite)'), note: { type: 'string' }, fields: { type: 'object', description: '{ field name: value }' } }, required: ['list', 'title'] } },
-    { name: 'edit', description: 'Change a record: title, description, fields, owners, due date, lead reminder, recurrence, cover picture (empty to remove it).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, description: DESCRIBE, due: { type: 'string' }, remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7); 0 removes it' }, repeat: S('make it recurrent (it never closes): "on" (no fixed rhythm), a number of days (e.g. 7, 14), or "none" to clear'), owner: S('who carries it: the person\'s id (see people), "me" for yourself, a conversation id; two, comma-separated, for a carrier and who could take part of it ("person:x,conversation:y"); empty for nobody'), fields: { type: 'object' }, cover: S('the picture the card is shown by, when it has several: a picture attached (its ref) or a photo field; empty to remove it'), urgencyFrom: S('automatic urgency: it rises on its own from this date (2026-11-04) to the due date, as a matrix shows it (needs a due date); "none" for an urgency set by hand') , start: S('the day it starts (2027-05-12): before it, a matrix does not show it; "none" removes it'), course: { description: 'In a matrix: urgency and importance at a few dates (2 to 4), the point moving between them by itself each day. Text: "2026-11-16 70 70 ease-in; 2026-11-30 95 80 linear" (day, urgency, importance, how it goes to the next: linear, ease-in, ease-out, ease-in-out, steps); a day is fixed or tied to the due date: "due-7 60 70 linear; due 95 90 linear" (days before or after it; it follows the due date when it moves). Or an array of {at, u, i, ease}. "none" removes it.' }}, required: ['id'] } },
-    { name: 'move', description: 'Put a record in another state of its list. Past a gate (an approval), only once a person approved it. A recurrent record moved to a done state does not close: it reopens with its due shifted to the next occurrence (or to "next").', inputSchema: { type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, next: S('for a recurrent record rolled over: its next due day (YYYY-MM-DD), instead of the rhythm') }, required: ['id', 'state'] } },
-    { name: 'note', description: 'Add a short note to a record: a decision, a fact, a result. Talking with the person stays in the chat.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } },
-    { name: 'attach', description: 'Attach something to a record: a message of the chat, a file, an asset, a branch, a commit, a link, another record, a mail or a calendar event (its Tether ref). Give a title the card shows (a mail\'s subject and date, an event\'s title and time). Attach every source a card stands on -- the message that asked, the mail, the file, the commit -- generously, rather than copying its text into the card: the card stays short, the person opens the source in a tap, and you find it again later.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'] }, ref: S('what it is: a path, a URL, repository:branch, repository:sha, a message id, a record number, a mail\'s Tether ref (mail:TARGET/MESSAGE-ID, the "ref:" line Tether gives) or a .eml path, an event id'), title: S('what the card shows for it: a mail\'s subject + sender + date, an event\'s title + date') }, required: ['id', 'kind', 'ref'] } },
-    { name: 'detach', description: 'Take back something attached to a record.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, what: S('what get shows of it: its ref or its id') }, required: ['id', 'what'] } },
-    { name: 'new-list', description: 'Make a list from a template (batches, development, customers, people, roadmap, simple) when none you were given fits: it is given to you alone, and the person sees it. Batches: the work you propose; the person ticks what you may start.', inputSchema: { type: 'object', properties: { template: S('batches, development, customers, people, roadmap or simple'), title: S('its name; the template\'s by default') }, required: ['template'] } },
-    { name: 'archive-list', description: 'Archive a list you made (it leaves your tabs; a person still sees it and can restore or delete it), or restore it. You cannot delete a list; only a person does. Archived lists do not count against your few-lists limit.', inputSchema: { type: 'object', properties: { list: S('its name or id'), restore: { type: 'boolean' } }, required: ['list'] } },
-    { name: 'retype', description: 'Change a list\'s type: apply a template\'s view and add its missing fields (e.g. make a list a "priorities" matrix), keeping every record and what the list already has -- it never removes anything. Allowed only where a person turned on "fields an agent may change".', inputSchema: { type: 'object', properties: { list: S('its name or id'), template: S('batches, development, customers, people, priorities, roadmap or simple'), lang: S('en or fr, for the names of the fields added') }, required: ['list', 'template'] } },
-    { name: 'archive', description: 'Archive a record (it leaves the list; found again with archived), or restore it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, restore: { type: 'boolean' } }, required: ['id'] } },
+    tool('lists', { type: 'object', properties: {} }),
+    tool('show', { type: 'object', properties: { list: S('its name or id'), state: S('a state of the list'), mine: { type: 'boolean' }, archived: { type: 'boolean' }, changedSince: S('only records changed on or after this day (YYYY-MM-DD): what moved since'), since: S('the same as changedSince'), quietFor: { type: 'integer', description: 'only records still open that have not changed in this many days: what has gone quiet' } }, required: ['list'] }),
+    tool('people', { type: 'object', properties: {} }),
+    tool('get', { type: 'object', properties: { id: S('the record number, as #12 or 12') }, required: ['id'] }),
+    tool('search', { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }),
+    tool('add', { type: 'object', properties: { list: S('its name or id'), title: { type: 'string' }, description: DESCRIBE, state: { type: 'string' }, due: S('2026-11-04 or 2026-11-04 09:00'), remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7)' }, owner: LIST('who carries it: the person\'s id (see people), "me" for yourself, or a conversation id; two (an array, or comma-separated): the carrier, then the reinforcement (its share is the field delegabilite)'), note: { type: 'string' }, fields: { type: 'object', description: '{ field name: value }' } }, required: ['list', 'title'] }),
+    tool('edit', { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, description: DESCRIBE, due: { type: 'string' }, remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7); 0 removes it' }, repeat: S('make it recurrent (it never closes): "on" (no fixed rhythm), a number of days (e.g. 7, 14), or "none" to clear'), owner: LIST('who carries it: the person\'s id (see people), "me" for yourself, a conversation id; two (an array, or comma-separated), for a carrier and who could take part of it ("person:x,conversation:y"); empty for nobody'), fields: { type: 'object' }, cover: S('the picture the card is shown by, when it has several: a picture attached (its ref) or a photo field; empty to remove it'), urgencyFrom: S('automatic urgency: it rises on its own from this date (2026-11-04) to the due date, as a matrix shows it (needs a due date); "none" for an urgency set by hand'), start: S('the day it starts (2027-05-12): before it, a matrix does not show it; "none" removes it'), course: { description: 'In a matrix: urgency and importance at a few dates (2 to 4), the point moving between them by itself each day. Text: "2026-11-16 70 70 ease-in; 2026-11-30 95 80 linear" (day, urgency, importance, how it goes to the next: linear, ease-in, ease-out, ease-in-out, steps); a day is fixed or tied to the due date: "due-7 60 70 linear; due 95 90 linear" (days before or after it; it follows the due date when it moves). Or an array of {at, u, i, ease}. "none" removes it.' } }, required: ['id'] }),
+    tool('move', { type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, next: S('for a recurrent record rolled over: its next due day (YYYY-MM-DD), instead of the rhythm') }, required: ['id', 'state'] }),
+    tool('note', { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, delete: { type: 'integer', description: 'instead of a text: take back note N of yours (its number in get)' } }, required: ['id'] }),
+    tool('attach', { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'] }, ref: S('what it is: a path, a URL, repository:branch, repository:sha, a message id, a record number, a mail\'s Tether ref (mail:TARGET/MESSAGE-ID, the "ref:" line Tether gives) or a .eml path, an event id'), title: S('what the card shows for it: a mail\'s subject + sender + date, an event\'s title + date') }, required: ['id', 'kind', 'ref'] }),
+    tool('detach', { type: 'object', properties: { id: { type: 'string' }, what: S('what get shows of it: its ref or its id') }, required: ['id', 'what'] }),
+    tool('new', { type: 'object', properties: { template: S(TEMPLATE_NAMES), title: S('its name; the template\'s by default') }, required: ['template'] }),
+    tool('archive-list', { type: 'object', properties: { list: S('its name or id'), restore: { type: 'boolean' } }, required: ['list'] }),
+    tool('retype', { type: 'object', properties: { list: S('its name or id'), template: S(TEMPLATE_NAMES), lang: S('en or fr, for the names of the fields added') }, required: ['list', 'template'] }),
+    tool('archive', { type: 'object', properties: { id: { type: 'string' }, restore: { type: 'boolean' } }, required: ['id'] }),
+    tool('columns', { type: 'object', properties: { list: S('its name or id'), add: S('the name of a column to add'), after: S('with add: the column it comes after'), before: S('with add: the column it comes before'), rename: S('the column to rename (its name)'), to: S('with rename: its new name') }, required: ['list'] }),
+    tool('field', { type: 'object', properties: { list: S('its name or id'), add: S('the name of a field to add'), type: { type: 'string', enum: FIELD_TYPES.split(', '), description: 'with add; text by default' }, remove: S('the name of a field to remove (a person only)') }, required: ['list'] }),
 ];
-/* A tool's arguments as the keeper reads them. */
+/* A list given as an array or as a text with commas (rule 4): its items; "" or [] for none. */
+export const listOf = (v) => (Array.isArray(v) ? v : String(v).split(',')).map((x) => String(x).trim()).filter(Boolean);
+/* A tool's arguments as the keeper reads them. Also by the names the command uses (new, restore, restore-list),
+   never listed: the tools list keeps one name each. */
 export function asked(name, a = {}) {
-    const owners = a.owner === undefined ? undefined : a.owner === '' ? [] : String(a.owner).split(',').map((x) => x.trim()).filter(Boolean);
+    const owners = a.owner === undefined ? undefined : listOf(a.owner);
     switch (name) {
         case 'lists': return ['lists', {}];
         case 'people': return ['people', {}];
-        case 'show': return ['show', { list: a.list, state: a.state, mine: !!a.mine, archived: !!a.archived, changedSince: a.changedSince, quietFor: a.quietFor }];
+        case 'show': return ['show', { list: a.list, state: a.state, mine: !!a.mine, archived: !!a.archived, changedSince: a.changedSince ?? a.since, quietFor: a.quietFor }];
         case 'get': return ['get', { id: a.id }];
         case 'search': return ['search', { text: a.text }];
         case 'add': return ['add', { list: a.list, title: a.title, description: a.description, state: a.state, due: a.due, remindBefore: a.remindBefore, owners, note: a.note, fields: a.fields }];
         case 'edit': return ['edit', { id: a.id, title: a.title, description: a.description, due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, owners, fields: a.fields, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start }];
         case 'move': return ['move', { id: a.id, state: a.state, next: a.next }];
-        case 'note': return ['note', { id: a.id, text: a.text }];
+        case 'note': return a.delete !== undefined && a.delete !== null ? ['edit-note', { id: a.id, note: String(a.delete), text: '' }] : ['note', { id: a.id, text: a.text }];
         case 'attach': return ['attach', { id: a.id, kind: a.kind, ref: a.ref, title: a.title }];
         case 'detach': return ['detach', { id: a.id, what: a.what }];
         case 'archive': return ['archive', { id: a.id, restore: !!a.restore }];
-        case 'new-list': return ['create-list', { template: a.template, title: a.title }];
+        case 'restore': return ['archive', { id: a.id, restore: true }];
+        case 'new-list': case 'new': return ['create-list', { template: a.template, title: a.title }];
         case 'archive-list': return ['archive-list', { list: a.list, archived: !a.restore }];
+        case 'restore-list': return ['archive-list', { list: a.list, archived: false }];
         case 'retype': return ['retype', { list: a.list, template: a.template, lang: a.lang }];
+        case 'columns': return ['columns', { list: a.list, ...(a.add !== undefined ? { add: a.add } : {}), ...(a.after !== undefined ? { after: a.after } : {}), ...(a.before !== undefined ? { before: a.before } : {}), ...(a.rename !== undefined ? { rename: { from: a.rename, to: a.to } } : {}) }];
+        case 'field': return ['field', { list: a.list, ...(a.add !== undefined ? { add: { name: a.add, type: a.type ?? 'text' } } : {}), ...(a.remove !== undefined ? { remove: a.remove } : {}) }];
         default: return null;
     }
 }
