@@ -53,3 +53,12 @@ test('a held card is dragged between columns the same way: no pan once ready, a 
     assert.match(dnd, /addEventListener\('contextmenu', \(e\) => \{ if \(d && !d\.mouse\) e\.preventDefault\(\); \}\)/);
     assert.match(read('binder-ui.css'), /\.binder-cols \.binder-card \{ touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
 });
+
+test('a tab dragged keeps the tab\'s spacing outside the tabs ("Clients 0", not "Clients0"), and the binder\'s colours', () => {
+    const ui = read('binder-ui.js');
+    const dnd = ui.slice(ui.indexOf('function tabsDnd('), ui.indexOf('const top = () =>'));
+    assert.match(dnd, /clone\.className = `\$\{d\.tab\.className\} binder-drag-clone binder-tab-clone`;[^\n]*themed\(clone, tabsEl\)/);
+    const css = read('binder-ui.css');
+    assert.match(css, /\.binder-tab-clone \{ display: inline-flex; align-items: center; gap: \.5em;/);
+    assert.match(css, /\.binder-tab-clone small \{/);
+});

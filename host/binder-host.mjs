@@ -93,10 +93,23 @@ export function matrixMissing(l, r) {
 }
 
 /* After an agent's add on a matrix with no due, start or course: a point fixed in time, said so (16-12). */
-export const noDates = (id) => `Fixed point with no dates: if it has a start, a deadline or grows urgent, set --start / --due / --urgency-from / --course (binder edit ${id} ...).`;
+/* Each nudge in two wordings: the command's (binder ...), and one for a caller by MCP or any other host (the tools by
+   their names, no command), so a host relays it as it is (the MCP server asks with via: 'mcp'). */
+export const noDates = (id, via = 'cli') => (via === 'cli'
+    ? `Fixed point with no dates: if it has a start, a deadline or grows urgent, set --start / --due / --urgency-from / --course (binder edit ${id} ...).`
+    : `Fixed point with no dates: if it has a start, a deadline or grows urgent, set start / due / urgencyFrom / course with the edit tool (id ${id}).`);
 
 /* After an agent's add with nothing attached: where its source goes, while the agent still has it at hand. */
-export const noSource = (id) => `No source attached: if this card comes from a mail, a file or an event, attach it now: binder attach ${id} mail "mail:TARGET/MESSAGE-ID" "subject · sender · date", binder attach ${id} event EVENT-ID "title · date", binder attach ${id} file /work/PATH (MCP: attach; next time, add --attach REF).`;
+export const noSource = (id, via = 'cli') => (via === 'cli'
+    ? `No source attached: if this card comes from a mail, a file or an event, attach it now: binder attach ${id} mail "mail:TARGET/MESSAGE-ID" "subject · sender · date", binder attach ${id} event EVENT-ID "title · date", binder attach ${id} file /work/PATH (MCP: attach; next time, add --attach REF).`
+    : `No source attached: if this card comes from a mail, a file or an event, attach it now with the attach tool: id ${id}, kind mail, event or file, its ref (mail:TARGET/MESSAGE-ID, the event's id, /work/PATH) and a title; next time, give add its attach.`);
+/* What an add by an agent is answered with, after it: what a matrix card lacks, a dateless matrix point, no source.
+   `card`: what store.record gives ({ list, record }); for a host that adds by itself (an API tool) too. */
+export function addNudges(card, who, via = 'cli') {
+    const { list: l, record: r } = card;
+    const agent = who?.kind !== 'person' && l.access === 'write';
+    return [matrixMissing(l, r), agent && isMatrix(l) && !r.due && !r.start && !r.course ? noDates(r.id, via) : '', agent && !r.attached.length ? noSource(r.id, via) : ''].filter(Boolean);
+}
 
 /* ---- what an agent reads: plain lines ---- */
 export function say(op, data, list, people = []) {
@@ -253,9 +266,7 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                 try {
                     const d = store.record(data.id, who);
                     /* An agent's card with nothing attached: the nudge, the last line (16-12). */
-                    const agent = op === 'add' && who?.kind !== 'person' && d.list.access === 'write';
-                    const r = d.record;
-                    more = [matrixMissing(d.list, r), agent && isMatrix(d.list) && !r.due && !r.start && !r.course ? noDates(data.id) : '', agent && !r.attached.length ? noSource(data.id) : ''].filter(Boolean).join('\n');
+                    more = op === 'add' ? addNudges(d, who, a.via === 'mcp' ? 'mcp' : 'cli').join('\n') : matrixMissing(d.list, d.record);
                 } catch { /* said without it */ }
             }
             return { ok: true, text: [say(op, data, titleOf, op === 'show' ? people().filter((p) => p.id !== who.id) : []), more].filter(Boolean).join('\n'), data };

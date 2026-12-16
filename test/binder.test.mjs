@@ -7,8 +7,8 @@ import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../ser
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
 import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE, TIME_RULE } from '../server/binder.mjs';
-import { say } from '../host/binder-host.mjs';
-import { blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
+import { say, noSource, noDates, addNudges } from '../host/binder-host.mjs';
+import { stateLabel, blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
 import { DESCRIPTION_MAX, AGENT_LISTS_MAX, AGENT_LISTS_DEFAULT } from '../server/store.mjs';
 import { run, read, HELP, helpOf } from '../bin/binder.mjs';
@@ -1554,4 +1554,34 @@ test('a matrix card in time: add, edit and the matrix guide say when a start, a 
     assert.equal(k.act('add', { list: prio.id, title: 'X', start: 'soon' }, BOT).ok, false);
     assert.equal(k.act('add', { list: prio.id, title: 'X', course: 'due-3 90 80 linear; due 95 90 linear' }, BOT).ok, false, 'a course tied to the due needs one');
     assert.equal(k.store.list(prio.id, ME).records.length, count);
+});
+
+test('the nudges in two wordings: the command\'s, and a neutral one for MCP or a host (tools by name), relayed as they are', () => {
+    for (const [cli, mcp] of [[noSource('9'), noSource('9', 'mcp')], [noDates('9'), noDates('9', 'mcp')]]) {
+        assert.match(cli, /binder (attach|edit) 9/);
+        assert.doesNotMatch(mcp, /binder|--/, mcp);
+        assert.match(mcp, /the (attach|edit) tool/);
+        assert.match(mcp, /\b9\b/);
+    }
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const viaMcp = k.act(...asked('add', { list: prio.id, title: 'Par MCP' }), BOT);
+    assert.ok(viaMcp.text.includes(noSource(viaMcp.data.id, 'mcp')), viaMcp.text);
+    assert.ok(viaMcp.text.includes(noDates(viaMcp.data.id, 'mcp')), viaMcp.text);
+    assert.doesNotMatch(viaMcp.text, /binder attach|binder edit \d+ \.\.\./);
+    const viaCli = k.act(...read(['add', prio.id, 'Par la commande']), BOT);
+    assert.ok(viaCli.text.includes(noSource(viaCli.data.id)), viaCli.text);
+    /* A host that adds by itself (an API tool) asks the same lines. */
+    const lines = addNudges(k.store.record(viaMcp.data.id, BOT), BOT, 'mcp');
+    assert.deepEqual(lines.slice(-2), [noDates(viaMcp.data.id, 'mcp'), noSource(viaMcp.data.id, 'mcp')]);
+    assert.deepEqual(addNudges(k.store.record(viaMcp.data.id, ME), ME, 'mcp').filter((x) => /Fixed point|No source/.test(x)), [], 'a person: none');
+});
+
+test('a state named as the binder view names it, for a host\'s side panel: « Proposé » on a French page', () => {
+    const fr = JSON.parse(readFileSync(new URL('../ui/texts/fr.json', import.meta.url), 'utf8'));
+    assert.equal(stateLabel({ name: 'Proposed' }, fr), 'Proposé');
+    assert.equal(stateLabel({ name: 'Proposed' }, {}), 'Proposed');
+    assert.equal(stateLabel({ name: 'À relire' }, fr), 'À relire', 'a name of its own stays');
+    assert.equal(stateLabel(null, fr), '');
 });

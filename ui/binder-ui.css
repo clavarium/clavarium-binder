@@ -252,6 +252,9 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-shot figcaption .binder-att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 
 /* Drag a card between columns. */
+.binder-tab-clone { display: inline-flex; align-items: center; gap: .5em; padding: .5em 1em .55em; white-space: nowrap; min-height: 2.5rem; font: inherit; font-weight: 600;
+  border: 1px solid var(--binder-line); border-radius: 10px 10px 0 0; background: var(--binder-bg); color: var(--binder-text); }
+.binder-tab-clone small { opacity: .8; font-size: .82em; font-variant-numeric: tabular-nums; }
 .binder-drag-clone { position: fixed; z-index: 1000; pointer-events: none; opacity: .92; box-shadow: 0 10px 30px rgb(0 0 0 / .3); transform: rotate(1.5deg); }
 .binder-card.binder-drag-src { opacity: .35; }
 .binder-col[data-over] { outline: 2px dashed var(--binder-action); outline-offset: -2px; background: color-mix(in srgb, var(--binder-action) 10%, var(--binder-panel)); }
