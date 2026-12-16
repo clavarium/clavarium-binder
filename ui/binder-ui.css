@@ -259,7 +259,7 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-tabs button[data-over] { box-shadow: inset 3px 0 0 var(--binder-action); }
 /* A tab held to be dragged: no callout, no text picked (Android's long press). */
 .binder-tabs [role="tab"] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.binder-cols .binder-card { touch-action: pan-y; }
+.binder-cols .binder-card { touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 /* The matrix: a square plot of four quadrants, bubbles placed by two scores. */
 .binder-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }

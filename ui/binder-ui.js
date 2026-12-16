@@ -784,7 +784,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const card = e.target instanceof Element ? e.target.closest('.binder-card') : null;
             if (!card || e.target.closest('button, a, input, select, label, .binder-pill, .binder-state')) return;
             const col = card.closest('.binder-col');
-            d = { card, record: card.dataset.record, from: col?.dataset.state, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, ready: e.pointerType === 'mouse', clone: null, hold: null };
+            clear(); swallow = false;
+            d = { card, record: card.dataset.record, from: col?.dataset.state, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, mouse: e.pointerType === 'mouse', ready: e.pointerType === 'mouse', clone: null, hold: null };
             if (e.pointerType !== 'mouse') d.hold = setTimeout(() => { if (d) d.ready = true; }, 180);
         });
         colsEl.addEventListener('pointermove', (e) => {
@@ -806,7 +807,14 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             } else clear();
         };
         colsEl.addEventListener('pointerup', up);
-        colsEl.addEventListener('pointercancel', () => { if (d?.moved) swallow = true; clear(); });
+        /* No click follows a cancel: swallowing "the next one" ate the next tap (16-12, tablet). */
+        colsEl.addEventListener('pointercancel', clear);
+        /* tap-ok: a held finger is a drag, not a scroll: once the hold is ready the pan is stopped here, else
+           Chrome takes the first move for a scroll and cancels the pointer (16-12, Android tablet). A plain tap
+           or a quick swipe never reaches ready, so both stay the browser's. */
+        colsEl.addEventListener('touchmove', (e) => { if (d?.ready && e.cancelable) e.preventDefault(); }, { passive: false });
+        /* A long hold is not a menu nor a selection while it can still become a drag. */
+        colsEl.addEventListener('contextmenu', (e) => { if (d && !d.mouse) e.preventDefault(); });
         return colsEl;
     }
     function asColumns(l, records) {

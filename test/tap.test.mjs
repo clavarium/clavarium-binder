@@ -43,3 +43,13 @@ test('a held tab is dragged, not panned; a cancel eats no later tap; a long pres
     assert.match(read('binder-ui.css'), /\.binder-tabs \[role="tab"\] \{ -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
     assert.equal(unmarkedPresses("t.addEventListener('touchmove', stop, { passive: false });").length, 1, 'a new touchmove must say why too');
 });
+
+test('a held card is dragged between columns the same way: no pan once ready, a cancel eats no tap, no menu', () => {
+    const ui = read('binder-ui.js');
+    const dnd = ui.slice(ui.indexOf('function columnsDnd('), ui.indexOf('function asColumns('));
+    assert.match(dnd, /addEventListener\('touchmove', \(e\) => \{ if \(d\?\.ready && e\.cancelable\) e\.preventDefault\(\); \}, \{ passive: false \}\)/);
+    assert.match(dnd, /addEventListener\('pointercancel', clear\)/);
+    assert.match(dnd, /addEventListener\('pointerdown', \(e\) => \{[\s\S]*?clear\(\); swallow = false;/);
+    assert.match(dnd, /addEventListener\('contextmenu', \(e\) => \{ if \(d && !d\.mouse\) e\.preventDefault\(\); \}\)/);
+    assert.match(read('binder-ui.css'), /\.binder-cols \.binder-card \{ touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
+});
