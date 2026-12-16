@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../server/store.mjs';
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
-import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE } from '../server/binder.mjs';
+import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE, TIME_RULE } from '../server/binder.mjs';
 import { say } from '../host/binder-host.mjs';
 import { blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
@@ -1521,4 +1521,37 @@ test('add --attach through the folder: the command attaches the sources, even wh
         assert.deepEqual(asks.filter((q) => q.op === 'attach').map((q) => q.args), [{ id: '7', kind: 'event', ref: 'evt-2', title: 'RDV' }, { id: '7', kind: 'file', ref: '/work/a.pdf', title: '' }]);
         assert.match(two.out, /Attached: event evt-2\.\nAttached: file \/work\/a\.pdf\./);
     } finally { clearInterval(answer); }
+});
+
+test('a matrix card in time: add, edit and the matrix guide say when a start, a due, a rising urgency or a course fits; add takes them; a dateless add is nudged', () => {
+    for (const c of ['--start 2027-05-12', '--due 2026-12-20', '--urgency-from 2026-12-01', '--course "2026-12-01 40 60 linear; due-3 90 80 ease-in"', '--repeat 7', 'standing priority']) assert.ok(TIME_RULE.includes(c), c);
+    for (const verb of ['add', 'edit']) { assert.ok(VERBS[verb].text.includes(TIME_RULE), verb); assert.ok(TOOLS.find((t) => t.name === VERBS[verb].tool).description.includes(TIME_RULE), verb); }
+    for (const p of ['start', 'urgencyFrom', 'course', 'repeat']) assert.ok(TOOLS.find((t) => t.name === 'add').inputSchema.properties[p], p);
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const shown = k.act('show', { list: prio.id }, ME).text;
+    for (const c of ['a start, when it cannot begin before a day or work begins then: --start 2027-05-12', 'a due, for a real deadline: --due 2026-12-20', 'urgency rising by itself as the due nears: --due 2026-12-20 --urgency-from 2026-12-01', 'a course, urgency and importance planned over days: --course', 'a fixed point (urgence and importance, no date): only a standing priority with no date']) assert.ok(shown.includes(c), c);
+    /* A dateless card on a matrix, by an agent: the nudge; by a person, or with a date, or on a plain list: none. */
+    const fixed = k.act('add', { list: prio.id, title: 'Fixe', fields: { urgence: 50, importance: 50 }, owners: ['me'] }, BOT);
+    assert.ok(fixed.text.includes(`Fixed point with no dates: if it has a start, a deadline or grows urgent, set --start / --due / --urgency-from / --course (binder edit ${fixed.data.id} ...).`), fixed.text);
+    assert.doesNotMatch(k.act('add', { list: prio.id, title: 'Mine' }, ME).text, /Fixed point/);
+    assert.doesNotMatch(k.act('add', { list: prio.id, title: 'Later', start: '2027-05-12' }, BOT).text, /Fixed point/);
+    const simple = k.store.createList({ template: 'simple', title: 'Simple' }, ME); k.store.grant(simple.id, BOT.id, 'write', ME);
+    assert.doesNotMatch(k.act('add', { list: simple.id, title: 'Plain' }, BOT).text, /Fixed point/);
+    /* Each in one call, by the command line and by MCP. */
+    const line = read(['add', prio.id, 'Rapport', '--due', '2026-12-20', '--urgency-from', '2026-12-01', '--start', '2026-11-25', '--repeat', '7', '--field', 'importance=70']);
+    const rising = k.act(...line, BOT);
+    assert.equal(rising.ok, true, rising.text);
+    assert.doesNotMatch(rising.text, /Fixed point/);
+    const r1 = k.store.record(rising.data.id, ME).record;
+    assert.deepEqual([r1.due, r1.urgencyFrom, r1.start, r1.repeat], ['2026-12-20', '2026-12-01', '2026-11-25', 7]);
+    const planned = k.act(...asked('add', { list: prio.id, title: 'Salon', due: '2026-12-20', course: '2026-12-01 40 60 linear; due-3 90 80 ease-in' }), BOT);
+    assert.equal(planned.ok, true, planned.text);
+    assert.equal(k.store.record(planned.data.id, ME).record.course.length, 2);
+    /* A date given wrong adds nothing. */
+    const count = k.store.list(prio.id, ME).records.length;
+    assert.equal(k.act('add', { list: prio.id, title: 'X', start: 'soon' }, BOT).ok, false);
+    assert.equal(k.act('add', { list: prio.id, title: 'X', course: 'due-3 90 80 linear; due 95 90 linear' }, BOT).ok, false, 'a course tied to the due needs one');
+    assert.equal(k.store.list(prio.id, ME).records.length, count);
 });
