@@ -519,7 +519,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         tabsEl.addEventListener('pointerdown', (e) => {
             const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
             if (!tab) return;
-            d = { tab, list: tab.dataset.list, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, ready: e.pointerType === 'mouse', clone: null, hold: null, before: null };
+            clear(); swallow = false;
+            d = { tab, list: tab.dataset.list, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, mouse: e.pointerType === 'mouse', ready: e.pointerType === 'mouse', clone: null, hold: null, before: null };
             if (e.pointerType !== 'mouse') d.hold = setTimeout(() => { if (d) d.ready = true; }, 220);
         });
         tabsEl.addEventListener('pointermove', (e) => {
@@ -545,7 +546,14 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             } else clear();
         };
         tabsEl.addEventListener('pointerup', up);
-        tabsEl.addEventListener('pointercancel', () => { if (d?.moved) swallow = true; clear(); });
+        /* No click follows a cancel: swallowing "the next one" ate the next tap (16-12, tablet). */
+        tabsEl.addEventListener('pointercancel', clear);
+        /* tap-ok: a held finger is a drag, not a scroll: once the hold is ready the strip's pan is stopped here,
+           else Chrome takes the first move for a pan and cancels the pointer (16-12, Android tablet). A plain
+           tap or a quick swipe never reaches ready, so both stay the browser's. */
+        tabsEl.addEventListener('touchmove', (e) => { if (d?.ready && e.cancelable) e.preventDefault(); }, { passive: false });
+        /* A long hold is not a menu nor a selection while it can still become a drag. */
+        tabsEl.addEventListener('contextmenu', (e) => { if (d && !d.mouse) e.preventDefault(); });
         return tabsEl;
     }
     const top = () => h('div', { class: 'binder-top', 'data-one': ui.lists.length === 1 ? '' : null },
