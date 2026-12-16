@@ -585,11 +585,14 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const stamp = (iso) => { try { return new Date(iso).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch { return String(iso).slice(0, 16).replace('T', ' '); } };
     const gateOf = (l) => l.states.findIndex((s) => s.gate);
     const doneOf = (l) => l.states.find((s) => s.done) ?? l.states.at(-1);
+    /* WHO APPROVES: a person who sees the list's grants (its owner's page) -- or, where the application keeps who
+       holds a list to itself, as it says with `canApprove` (Clavarium: a member who may write in it). */
+    const approver = (l) => (typeof l.canApprove === 'boolean' ? l.canApprove : Boolean(l.grants));
     /* The box of a row: approval where the list has a gate (a person's), else done. */
     function tick(l, r) {
         const g = gateOf(l);
         const on = g >= 0 ? !!r.approved : r.state === doneOf(l).id;
-        return h('button', { type: 'button', class: 'binder-tick', role: 'checkbox', 'aria-checked': String(on), title: g >= 0 ? w('approved') : w('done'), disabled: l.access !== 'write' || !l.grants && g >= 0,
+        return h('button', { type: 'button', class: 'binder-tick', role: 'checkbox', 'aria-checked': String(on), title: g >= 0 ? w('approved') : w('done'), disabled: l.access !== 'write' || !approver(l) && g >= 0,
             onclick: (e) => { e.stopPropagation(); void soft(g >= 0 ? ask('approve', { id: r.id, yes: !on }) : ask('move', { id: r.id, state: on ? l.states[0].id : doneOf(l).id })).then(refresh); } }, on ? '✓' : '');
     }
     const pill = (l, r) => { if (!stateShown(l, r)) return null; const st = l.states.find((s) => s.id === r.state); return h('span', { class: 'binder-pill', 'data-state': r.state, 'data-done': st?.done ? '' : null, 'data-gate': st?.gate ? '' : null }, st ? sn(st) : r.state); };
@@ -1270,7 +1273,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             onclick: () => set(ui.open === 'states' ? null : 'states') }, st ? sn(st) : r.state, can ? h('span', { class: 'binder-caret', 'aria-hidden': 'true' }, '▾') : null);
         const menu = ui.open === 'states' ? h('div', { class: 'binder-menu', role: 'menu' }, l.states.map((s) => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(s.id === r.state), 'data-state': s.id,
             onclick: () => done(ask('move', { id: r.id, state: s.id })) }, h('span', { class: 'binder-check', 'aria-hidden': 'true' }, s.id === r.state ? '✓' : ''), sn(s)))) : null;
-        const approve = g >= 0 && can && l.grants && !r.approved
+        const approve = g >= 0 && can && approver(l) && !r.approved
             ? h('button', { type: 'button', class: 'binder-primary binder-small', 'data-act': 'approve', onclick: () => done(ask('approve', { id: r.id, yes: true })) }, `✓ ${w('approve')}`) : null;
 
         /* Its picture, put forward. */
