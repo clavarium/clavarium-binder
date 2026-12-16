@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../server/store.mjs';
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
-import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf } from '../server/binder.mjs';
+import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE } from '../server/binder.mjs';
 import { say } from '../host/binder-host.mjs';
 import { blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
@@ -1451,4 +1451,74 @@ test('two binders clicked quickly: the last one asked is drawn, never the late a
         assert.doesNotMatch(root.textContent, /Fix diff line numbers/, 'the late answer of the binder before is not drawn');
         b.destroy();
     } finally { for (const n of names) globalThis[n] = was[n]; }
+});
+
+test('a card born of a mail, a file or an event: the rule is said where an agent reads, and add takes the source at once', async () => {
+    /* The rule, in each place: binder --help, add, edit, note, attach (their MCP descriptions too), the digest, a matrix's guide. */
+    assert.match(SOURCE_RULE, /mail, a file or an event/);
+    for (const c of ['mail:', 'event:', '/work/']) assert.ok(SOURCE_RULE.includes(c), c);
+    assert.ok(HELP.includes(SOURCE_RULE));
+    for (const verb of ['add', 'edit', 'attach']) { assert.ok(VERBS[verb].text.includes(SOURCE_RULE), verb); assert.ok(helpOf(verb).includes(SOURCE_RULE), verb); }
+    assert.match(VERBS.note.text, /from a mail, a file or an event: attach that source/);
+    assert.ok(TOOLS.find((t) => t.name === 'add').description.includes(SOURCE_RULE));
+    assert.ok(TOOLS.find((t) => t.name === 'add').inputSchema.properties.attach);
+    assert.match(DIGEST, /--attach SOURCE/);
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    assert.ok(k.act('show', { list: prio.id }, ME).text.includes(SOURCE_RULE), 'the matrix says it too');
+    const l = k.store.createList({ template: 'simple', title: 'Sujets' }, ME);
+    k.store.grant(l.id, BOT.id, 'write', ME);
+    /* Nothing attached: the nudge, its last line. */
+    const bare = k.act('add', { list: l.id, title: 'Devis' }, BOT);
+    assert.equal(bare.ok, true, bare.text);
+    assert.match(bare.text.split('\n').at(-1), new RegExp(`^No source attached: if this card comes from a mail, a file or an event, attach it now: binder attach ${bare.data.id} `));
+    assert.doesNotMatch(k.act('add', { list: l.id, title: 'Mine' }, ME).text, /No source attached/, 'a person is not nudged');
+    /* Its sources at once, by the command line: a mail ref, an event ref, a file path. */
+    const MAIL = 'mail:work-mail/CAF12%40example.org?in=INBOX&uid=7';
+    const line = read(['add', l.id, 'Atelier', '--attach', `${MAIL} | RE: atelier · Ann · 4 Nov`, '--attach', 'event:evt-9f3 | Atelier · 10 Nov 14:00', '--attach', '/work/quotes/quote-ann.pdf']);
+    assert.deepEqual(line[1].attach, [{ kind: 'mail', ref: MAIL, title: 'RE: atelier · Ann · 4 Nov' }, { kind: 'event', ref: 'evt-9f3', title: 'Atelier · 10 Nov 14:00' }, { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: '' }]);
+    const full = k.act(...line, BOT);
+    assert.equal(full.ok, true, full.text);
+    assert.match(full.text, /^Attached: 3\.$/m);
+    assert.doesNotMatch(full.text, /No source attached/);
+    const got = k.store.record(full.data.id, ME).record.attached;
+    assert.deepEqual(got.map((a) => [a.kind, a.ref]), [['mail', MAIL], ['event', 'evt-9f3'], ['file', '/work/quotes/quote-ann.pdf']]);
+    assert.equal(got[0].title, 'RE: atelier · Ann · 4 Nov');
+    /* By MCP: attach: [], strings or { kind, ref, title }. */
+    const mcp = k.act(...asked('add', { list: l.id, title: 'Réunion', attach: ['event:evt-1 | Réunion · 12 Nov', { kind: 'file', ref: './notes.md' }] }), BOT);
+    assert.match(mcp.text, /^Attached: 2\.$/m);
+    assert.deepEqual(k.store.record(mcp.data.id, ME).record.attached.map((a) => a.kind), ['event', 'file']);
+    /* A source named wrong adds nothing; one with no kind it can read is refused by the command. */
+    const count = k.store.list(l.id, ME).records.length;
+    assert.equal(k.act('add', { list: l.id, title: 'X', attach: [{ kind: 'mail', ref: '42' }] }, BOT).ok, false);
+    assert.equal(k.store.list(l.id, ME).records.length, count, 'nothing added');
+    assert.match(read(['add', l.id, 'X', '--attach', 'evt-9f3']).refused, /say its kind first/);
+});
+
+test('add --attach through the folder: the command attaches the sources, even when the keeper does not know them', async () => {
+    const store = tmp(); const side = tmp();
+    const k = keeper(store, { sides: () => [{ dir: side, who: BOT }] });
+    const l = k.store.createList({ template: 'simple', title: 'Sujets' }, ME);
+    k.store.grant(l.id, BOT.id, 'write', ME);
+    const timer = setInterval(() => k.pump(), 20);
+    try {
+        const one = await run(['add', l.id, 'Devis', '--attach', 'mail:work-mail/AB%40example.org | Devis · Ann', '--attach', 'event:evt-2'], { env: { BINDER_DIR: side }, wait: 3000 });
+        assert.equal(one.code, 0, one.err);
+        assert.match(one.out, /Attached: 2\./);
+    } finally { clearInterval(timer); }
+    /* An older keeper, which drops attach and says nothing of it: the command attaches them itself, one ask each. */
+    const old = tmp(); const seen = new Set(); const asks = [];
+    const answer = setInterval(() => {
+        if (!existsSync(join(old, 'asks.jsonl'))) return;
+        for (const q of readFileSync(join(old, 'asks.jsonl'), 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x))) {
+            if (seen.has(q.id)) continue; seen.add(q.id); asks.push(q);
+            appendFileSync(join(old, 'answers.jsonl'), `${JSON.stringify({ ask: q.id, at: new Date().toISOString(), ok: true, text: q.op === 'add' ? 'Added #7: Devis.' : 'Attached.' })}\n`);
+        }
+    }, 20);
+    try {
+        const two = await run(['add', 'L', 'Devis', '--attach', 'event:evt-2 | RDV', '--attach', '/work/a.pdf'], { env: { BINDER_DIR: old }, wait: 3000 });
+        assert.equal(two.code, 0, two.err);
+        assert.deepEqual(asks.filter((q) => q.op === 'attach').map((q) => q.args), [{ id: '7', kind: 'event', ref: 'evt-2', title: 'RDV' }, { id: '7', kind: 'file', ref: '/work/a.pdf', title: '' }]);
+        assert.match(two.out, /Attached: event evt-2\.\nAttached: file \/work\/a\.pdf\./);
+    } finally { clearInterval(answer); }
 });

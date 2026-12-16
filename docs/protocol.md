@@ -36,7 +36,7 @@ binder, 64 not understood.
 | `binder show LIST [--state S] [--mine] [--archived] [--changed-since DAY] [--quiet-for DAYS]` (`binder list LIST`, `--since DAY`: the same) | `show` (`since`: the same as `changedSince`) | read |
 | `binder get ID` | `get` | read |
 | `binder search TEXT` | `search` | read |
-| `binder add LIST TITLE [...]` | `add` | change |
+| `binder add LIST TITLE [...] [--attach REF]...` | `add` (`attach`: its sources, at once) | change |
 | `binder edit ID [...]` | `edit` | change |
 | `binder move ID STATE` | `move` | change; past a gate, only an approved record |
 | `binder note ID TEXT` | `note` | change |
