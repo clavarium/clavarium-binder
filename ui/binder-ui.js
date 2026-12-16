@@ -410,6 +410,9 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const ui = { lists: [], at: start?.list ?? null, data: null, view: null, record: null, mode: 'list', archived: false, mine: false, error: '', open: null, more: false, draft: {}, focus: false, settings: null, templates: null, from: null };
     const box = h('div', { class: 'binder' });
     root.replaceChildren(box);
+    /* A tap that moved a little still clicks, once (16-12): Parley's kit, where the page has it (the page may have
+       installed it already for all of itself: then this one stands aside, one gesture one click). */
+    const untaps = globalThis.parleyKit?.tapTolerant?.(root) ?? (() => {});
     let alive = true;
     const nameOf = (id) => people().find((p) => p.id === id)?.name ?? id;
     /* Small line icons (a person, a clock, a bell) in place of emojis: drawn by CSS, in the text's colour. */
@@ -512,6 +515,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             d.before = before ? before.dataset.list : null;
         };
         tabsEl.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); swallow = false; } }, true);
+        /* tap-ok: a drag past its threshold, its click swallowed; under it a tap, clicked (16-12). */
         tabsEl.addEventListener('pointerdown', (e) => {
             const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
             if (!tab) return;
@@ -668,6 +672,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 show();
                 if (can) {
                     const place = (e) => { const b = pad.getBoundingClientRect(); c.u = clamp(((e.clientX - b.left) / b.width) * 100); c.i = clamp((1 - (e.clientY - b.top) / b.height) * 100); show(); };
+                    /* tap-exempt (16-12): placed under the finger as it moves, never a tap (Parley's kit, tapTolerant). */
+                    pad.setAttribute('data-tap', 'off');
                     pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture?.(e.pointerId); place(e); pad.onpointermove = place; });
                     pad.addEventListener('pointerup', () => { pad.onpointermove = null; save(); });
                 }
@@ -765,6 +771,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             if (col && col.dataset.state !== d.from) col.setAttribute('data-over', '');
         };
         colsEl.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); swallow = false; } }, true);
+        /* tap-ok: a drag past its threshold, its click swallowed; under it a tap, clicked (16-12). */
         colsEl.addEventListener('pointerdown', (e) => {
             const card = e.target instanceof Element ? e.target.closest('.binder-card') : null;
             if (!card || e.target.closest('button, a, input, select, label, .binder-pill, .binder-state')) return;
@@ -1168,6 +1175,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             });
         };
         let drag = null; let swallow = false;
+        /* tap-ok: a drag past its threshold, its click swallowed; under it a tap, clicked (16-12). */
         plot.addEventListener('pointerdown', (e) => {
             if (!mxMove) return;
             const pt = e.target.closest?.('.binder-dot'); if (!pt) return;
@@ -1582,6 +1590,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const closeDots = () => { for (const o of document.querySelectorAll('.binder-dot-wrap.open')) o.classList.remove('open'); matrixTrailClear?.(); matrixSideClear?.(); };
     const away = (e) => { if (menus.includes(ui.open) && !e.target?.closest?.('.binder-pop')) { ui.open = null; paint(); } if (!e.target?.closest?.('.binder-dot-wrap, .binder-side')) closeDots(); };
     const escape = (e) => { if (e.key === 'Escape') { if (menus.includes(ui.open)) { ui.open = null; paint(); } closeDots(); matrixLeave?.(); } };
+    /* tap-ok: a press outside closes it (16-12). */
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', escape);
     /* Where it opens: the page's place (a reload), else its first binder. Said to the page once drawn. */
@@ -1623,5 +1632,5 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             return true;
         } finally { quiet = false; }
     }
-    return { refresh, open: openRecord, go, back, get place() { return here(); }, destroy() { alive = false; document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', escape); box.remove(); }, get state() { return { at: ui.at, mode: ui.mode } } };
+    return { refresh, open: openRecord, go, back, get place() { return here(); }, destroy() { alive = false; untaps(); document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', escape); box.remove(); }, get state() { return { at: ui.at, mode: ui.mode } } };
 }
