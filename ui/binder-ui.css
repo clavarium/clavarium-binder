@@ -527,3 +527,6 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-act-choices { display: flex; flex-direction: column; gap: 6px; padding-left: 14px; border-left: 2px solid var(--binder-line); }
 .binder-acts-row .binder-act-choices { flex-direction: row; padding-left: 0; border-left: 0; }
 .binder-act-choices[hidden] { display: none; }
+
+/* A TAP THAT MOVED A LITTLE (16-12, Parley's kit, tapTolerant): no double-tap zoom to wait for on any button. */
+.binder :where(button, [role="button"], [role="tab"]) { touch-action: manipulation; }
