@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.1.70';
+export const VERSION = '0.1.71';
 export const FOLDER = '.binder';
 /* How long an ask waits for its answer. The keeper answers within a second or two. */
 export const WAIT_MS = 45_000;
@@ -89,6 +89,22 @@ export async function ask(dir, op, args = {}, { wait = WAIT_MS, every = 150 } = 
     }
 }
 
+/* AN ADD WITH ITS SOURCES, whatever keeper answers: one that attaches them says "Attached: N." (0.1.71-next.3 on);
+   an older one drops them, so they are attached here, one ask each, to the card it says it added. */
+export async function askOp(dir, op, args = {}, options = {}) {
+    const r = await ask(dir, op, args, options);
+    if (op !== 'add' || !r.ok || !Array.isArray(args.attach) || !args.attach.length || /^(Attached|Not attached)/m.test(r.text)) return r;
+    const id = /^Added #(\d+)/.exec(r.text)?.[1];
+    if (!id) return r;
+    const said = [];
+    for (const one of args.attach) {
+        let s; try { s = attachOf(one); } catch (error) { said.push(`Not attached: ${error.message}`); continue; }
+        const a = await ask(dir, 'attach', { id, ...s }, options);
+        said.push(a.ok ? `Attached: ${s.kind} ${s.ref}.` : `Not attached: ${s.ref} (${a.text})`);
+    }
+    return { ...r, text: [r.text, ...said].join('\n') };
+}
+
 /* ---- ONE HELP PER VERB ----
    Each verb's text is said twice, never written twice: it is the MCP tool's description, and, under its
    usage lines, what `binder VERB --help` prints (13-12: the two had drifted; an option the command took, such
@@ -98,6 +114,35 @@ export async function ask(dir, op, args = {}, { wait = WAIT_MS, every = 150 } = 
    its line in `binder --help`; `elsewhere`: an option said where it belongs; `notes`: lines under it there, and in its own help; `also`: a line more in its own
    help. `tool`: its MCP tool, when it has one. */
 const TEMPLATE_NAMES = 'batches, development, customers, people, priorities, roadmap, simple';
+/* THE SOURCE OF A CARD (16-12: cards made from a mail, a file or an event came without it): one rule, said in
+   binder --help, add, edit, note, attach, the matrix's guide; and again by the keeper after an add with nothing attached. */
+export const SOURCE_RULE = 'A card born of a mail, a file or an event carries it: attach it when you make the card (add --attach REF, or attach). A mail: --attach "mail:work-mail/CAF12%40example.org | Quote · Ann · 4 Nov"; an event: --attach "event:evt-9f3 | Workshop · 10 Nov 14:00"; a file: --attach /work/quotes/quote-ann.pdf.';
+/* A CARD IN TIME (16-12: matrix cards came as fixed points with no date, often wrongly): when each date fits, with
+   its option. Said in add, edit and the matrix's guide (host/binder-host.mjs); the keeper nudges a dateless matrix add. */
+export const TIME_RULE = 'On a priorities matrix a card\'s point can live in time; choose what fits: a start, when it cannot begin before a day or work begins then (--start 2027-05-12; the matrix hides it until then); a due, for a real deadline (--due 2026-12-20); urgency that rises by itself as the due nears (--due 2026-12-20 --urgency-from 2026-12-01); a course, urgency and importance planned over days (--course "2026-12-01 40 60 linear; due-3 90 80 ease-in"); a recurring task (--repeat 7). A fixed point (urgence and importance, no date) only for a standing priority with no date.';
+export const ATTACH_KINDS = ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'];
+/* WHAT --attach (or add's attach) NAMES: "REF" or "REF | title"; or { kind, ref, title }. Its kind, when not given,
+   read from the ref: a mail's Tether ref (mail:...) or a .eml file, a link (https://...), a record (#12), a path (/...,
+   ./..., ~/...); any other, by its kind first: event:ID, file:PATH, commit:REPO:SHA, branch:REPO:NAME... A refusal
+   is thrown as a text. */
+export function attachOf(v) {
+    let kind, ref, title;
+    if (v && typeof v === 'object' && !Array.isArray(v)) ({ kind, ref, title } = v);
+    else { const text = String(v ?? ''); const bar = text.indexOf(' | '); ref = bar < 0 ? text : text.slice(0, bar); title = bar < 0 ? undefined : text.slice(bar + 3); }
+    ref = String(ref ?? '').trim(); title = title === undefined || title === null ? '' : String(title).trim();
+    if (!ref) throw new Error('--attach needs what to attach (a mail ref, event:ID, a file path...)');
+    if (kind !== undefined && kind !== null && kind !== '') {
+        if (!ATTACH_KINDS.includes(kind)) throw new Error(`attach one of: ${ATTACH_KINDS.join(', ')}`);
+        return { kind, ref, title };
+    }
+    if (/^mail:/i.test(ref) || /\.eml$/i.test(ref)) return { kind: 'mail', ref, title };
+    const said = /^([a-z]+):(.+)$/.exec(ref);
+    if (said && ATTACH_KINDS.includes(said[1]) && said[1] !== 'mail') return { kind: said[1], ref: said[2], title };
+    if (/^https?:\/\//i.test(ref)) return { kind: 'link', ref, title };
+    if (/^#\d+$/.test(ref)) return { kind: 'record', ref, title };
+    if (/^(\/|\.\.?\/|~\/)/.test(ref)) return { kind: 'file', ref, title };
+    throw new Error(`--attach ${ref}: say its kind first (event:ID, file:PATH, commit:REPO:SHA...; a mail's ref starts with mail:)`);
+}
 const FIELD_TYPES = 'text, number, date, link, photo';
 export const VERBS = {
     lists: {
@@ -132,18 +177,19 @@ export const VERBS = {
         options: {}, tool: 'people',
     },
     add: {
-        usage: ['binder add LIST "title" [--description "text"] [--state S] [--due DATE] [--remind-before DAYS] [--owner me] [--note "text"] [--field name=value]'],
-        also: '--owner A,B or --owner A --owner B; --field a=1 --field b=2, or --field a=1,b=2.',
-        short: 'add a record, with a description a person reads at a glance',
-        text: 'Add a record to a list (in its first state unless you say), with a short title and a description a person understands at a glance. You cannot add it approved: a person ticks it. On a priorities matrix, give its fields urgence and importance (0-100; also charge, delegabilite) and its owner -- "show" tells what each means.',
-        options: { '--description': 'value', '--state': 'value', '--due': 'value', '--remind-before': 'value', '--owner': 'list', '--note': 'value', '--field': 'list' }, tool: 'add',
+        usage: ['binder add LIST "title" [--description "text"] [--state S] [--due DATE] [--remind-before DAYS] [--owner me] [--note "text"] [--field name=value] [--start DATE] [--urgency-from DATE] [--course "DAY U I EASE; ..."] [--repeat on|DAYS] [--attach REF]'],
+        also: '--owner A,B or --owner A --owner B; --field a=1 --field b=2, or --field a=1,b=2; --attach again for each source.',
+        short: 'add a record, with a description a person reads at a glance, and its source attached',
+        notes: ['--attach REF or "REF | title": a mail\'s ref (mail:...), event:ID, a file path (/work/...), a link, #12; again for each'],
+        text: `Add a record to a list (in its first state unless you say), with a short title and a description a person understands at a glance. ${SOURCE_RULE} You cannot add it approved: a person ticks it. On a priorities matrix, give its fields urgence and importance (0-100; also charge, delegabilite) and its owner -- "show" tells what each means. ${TIME_RULE}`,
+        options: { '--description': 'value', '--state': 'value', '--due': 'value', '--remind-before': 'value', '--owner': 'list', '--note': 'value', '--field': 'list', '--start': 'value', '--urgency-from': 'value', '--course': 'value', '--repeat': 'value', '--attach': 'list' }, tool: 'add',
     },
     edit: {
         usage: ['binder edit ID [--title "t"] [--description "text"] [--due DATE|none] [--remind-before DAYS|none] [--repeat on|DAYS|none] [--urgency-from DATE|none] [--course "DAY U I EASE; ..."|none] [--start DATE|none] [--owner me|ID|me,ID|NAME|none] [--field name=value] [--cover PICTURE|none]'],
         also: '--owner A,B or --owner A --owner B; --field a=1 --field b=2, or --field a=1,b=2.',
         short: 'change a record',
         notes: ['--cover: the picture the card is shown by: one attached (its ref), or a photo field'],
-        text: 'Change a record: title, description, fields, owners, due date, lead reminder, recurrence, cover picture (empty to remove it).',
+        text: `Change a record: title, description, fields, owners, due date, lead reminder, recurrence, cover picture (empty to remove it). A card updated from a mail, a file or an event: attach that source too (attach). ${SOURCE_RULE} ${TIME_RULE}`,
         elsewhere: { '--state': 'a record changes state with binder move ID STATE' },
         options: { '--title': 'value', '--description': 'value', '--due': 'value', '--remind-before': 'value', '--repeat': 'value', '--urgency-from': 'value', '--course': 'value', '--start': 'value', '--owner': 'list', '--field': 'list', '--cover': 'value' }, tool: 'edit',
     },
@@ -156,14 +202,14 @@ export const VERBS = {
     note: {
         usage: ['binder note ID "text"', 'binder note ID --delete N'],
         short: 'a short note: a decision, a fact, a result; --delete N takes back note N of yours (its number in binder get)',
-        text: 'Add a short note to a record: a decision, a fact, a result. Talking with the person stays in the chat. A note of yours given by mistake is taken back by its number (delete).',
+        text: 'Add a short note to a record: a decision, a fact, a result. Talking with the person stays in the chat. A note that comes from a mail, a file or an event: attach that source too (attach), never paste it. A note of yours given by mistake is taken back by its number (delete).',
         options: { '--delete': 'value' }, tool: 'note',
     },
     attach: {
         usage: ['binder attach ID KIND REF ["title"]'],
         short: 'KIND: message, file, asset, branch, commit, link, record, mail, event',
-        notes: ['attach the sources a card stands on, generously; never copy their text into it', 'a mail: its Tether ref, binder attach 12 mail "mail:box/ID@example.com" "Quote · Ann · 4 Nov"'],
-        text: 'Attach something to a record: a message of the chat, a file, an asset, a branch, a commit, a link, another record, a mail or a calendar event (its Tether ref). Give a title the card shows (a mail\'s subject and date, an event\'s title and time). Attach every source a card stands on -- the message that asked, the mail, the file, the commit -- generously, rather than copying its text into the card: the card stays short, the person opens the source in a tap, and you find it again later.',
+        notes: ['attach the sources a card stands on, generously; never copy their text into it', 'a mail: its Tether ref, binder attach 12 mail "mail:box/ID@example.com" "Quote · Ann · 4 Nov"', 'an event: binder attach 12 event evt-9f3 "Workshop · 10 Nov 14:00"; a file: binder attach 12 file /work/quotes/quote-ann.pdf'],
+        text: `Attach something to a record: a message of the chat, a file, an asset, a branch, a commit, a link, another record, a mail or a calendar event (its Tether ref). Give a title the card shows (a mail's subject and date, an event's title and time). Attach every source a card stands on -- the message that asked, the mail, the file, the commit -- generously, rather than copying its text into the card: the card stays short, the person opens the source in a tap, and you find it again later. ${SOURCE_RULE}`,
         options: {}, tool: 'attach',
     },
     detach: {
@@ -221,7 +267,7 @@ export const VERBS = {
    the other tools say it. The documented word stays the one shown first. */
 export const ALIASES = { list: 'show', 'new-list': 'new', restore: 'archive', 'restore-list': 'archive-list' };
 /* What binder can do, in three lines: said once by the first plain "binder" (bin/binder.mjs). */
-export const DIGEST = `About binder: lists kept with the person. A card: binder add LIST "title" --description "...", then note, attach, move it.
+export const DIGEST = `About binder: lists kept with the person. A card: binder add LIST "title" --description "..." --attach SOURCE (the mail, file or event it comes from), then note, attach, move it.
 Your own list: binder new TEMPLATE "name" (${TEMPLATE_NAMES}); past a gate, only what the person ticked.
 Each verb has its own help: binder VERB --help. (Said once.)`;
 
@@ -237,11 +283,11 @@ export const TOOLS = [
     tool('people', { type: 'object', properties: {} }),
     tool('get', { type: 'object', properties: { id: S('the record number, as #12 or 12') }, required: ['id'] }),
     tool('search', { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }),
-    tool('add', { type: 'object', properties: { list: S('its name or id'), title: { type: 'string' }, description: DESCRIBE, state: { type: 'string' }, due: S('2026-11-04 or 2026-11-04 09:00'), remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7)' }, owner: LIST('who carries it: the person\'s id (see people), "me" for yourself, or a conversation id; two (an array, or comma-separated): the carrier, then the reinforcement (its share is the field delegabilite)'), note: { type: 'string' }, fields: { type: 'object', description: '{ field name: value }' } }, required: ['list', 'title'] }),
+    tool('add', { type: 'object', properties: { list: S('its name or id'), title: { type: 'string' }, description: DESCRIBE, state: { type: 'string' }, due: S('2026-11-04 or 2026-11-04 09:00'), remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7)' }, owner: LIST('who carries it: the person\'s id (see people), "me" for yourself, or a conversation id; two (an array, or comma-separated): the carrier, then the reinforcement (its share is the field delegabilite)'), note: { type: 'string' }, fields: { type: 'object', description: '{ field name: value }' }, start: S('the day work can begin (2027-05-12): before it, a matrix does not show it'), urgencyFrom: S('automatic urgency: it rises on its own from this date (2026-12-01) to the due date (needs a due date)'), course: { description: 'In a matrix: urgency and importance planned at 2 to 4 dates: "2026-12-01 40 60 linear; due-3 90 80 ease-in" (day or due±N, urgency, importance, ease: linear, ease-in, ease-out, ease-in-out, steps); or an array of {at, u, i, ease}' }, repeat: S('recurrent (it never closes): "on" or a number of days (7, 14)'), attach: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { kind: { type: 'string', enum: ATTACH_KINDS }, ref: { type: 'string' }, title: { type: 'string' } }, required: ['ref'] }] }, description: 'the sources it comes from, attached at once: "mail:work-mail/CAF12%40example.org | Quote · Ann · 4 Nov", "event:evt-9f3 | Workshop · 10 Nov 14:00", "/work/quotes/quote-ann.pdf"; or { kind, ref, title }' } }, required: ['list', 'title'] }),
     tool('edit', { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, description: DESCRIBE, due: { type: 'string' }, remindBefore: { type: 'integer', description: 'remind the owners this many days before the due time (e.g. 1, 3, 7); 0 removes it' }, repeat: S('make it recurrent (it never closes): "on" (no fixed rhythm), a number of days (e.g. 7, 14), or "none" to clear'), owner: LIST('who carries it: the person\'s id (see people), "me" for yourself, a conversation id; two (an array, or comma-separated), for a carrier and who could take part of it ("person:x,conversation:y"); empty for nobody'), fields: { type: 'object' }, cover: S('the picture the card is shown by, when it has several: a picture attached (its ref) or a photo field; empty to remove it'), urgencyFrom: S('automatic urgency: it rises on its own from this date (2026-11-04) to the due date, as a matrix shows it (needs a due date); "none" for an urgency set by hand'), start: S('the day it starts (2027-05-12): before it, a matrix does not show it; "none" removes it'), course: { description: 'In a matrix: urgency and importance at a few dates (2 to 4), the point moving between them by itself each day. Text: "2026-11-16 70 70 ease-in; 2026-11-30 95 80 linear" (day, urgency, importance, how it goes to the next: linear, ease-in, ease-out, ease-in-out, steps); a day is fixed or tied to the due date: "due-7 60 70 linear; due 95 90 linear" (days before or after it; it follows the due date when it moves). Or an array of {at, u, i, ease}. "none" removes it.' } }, required: ['id'] }),
     tool('move', { type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, next: S('for a recurrent record rolled over: its next due day (YYYY-MM-DD), instead of the rhythm') }, required: ['id', 'state'] }),
     tool('note', { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, delete: { type: 'integer', description: 'instead of a text: take back note N of yours (its number in get)' } }, required: ['id'] }),
-    tool('attach', { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'] }, ref: S('what it is: a path, a URL, repository:branch, repository:sha, a message id, a record number, a mail\'s Tether ref (mail:TARGET/MESSAGE-ID, the "ref:" line Tether gives) or a .eml path, an event id'), title: S('what the card shows for it: a mail\'s subject + sender + date, an event\'s title + date') }, required: ['id', 'kind', 'ref'] }),
+    tool('attach', { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ATTACH_KINDS }, ref: S('what it is: a path, a URL, repository:branch, repository:sha, a message id, a record number, a mail\'s Tether ref (mail:TARGET/MESSAGE-ID, the "ref:" line Tether gives) or a .eml path, an event id'), title: S('what the card shows for it: a mail\'s subject + sender + date, an event\'s title + date') }, required: ['id', 'kind', 'ref'] }),
     tool('detach', { type: 'object', properties: { id: { type: 'string' }, what: S('what get shows of it: its ref or its id') }, required: ['id', 'what'] }),
     tool('new', { type: 'object', properties: { template: S(TEMPLATE_NAMES), title: S('its name; the template\'s by default') }, required: ['template'] }),
     tool('archive-list', { type: 'object', properties: { list: S('its name or id'), restore: { type: 'boolean' } }, required: ['list'] }),
@@ -262,8 +308,8 @@ export function asked(name, a = {}) {
         case 'show': return ['show', { list: a.list, state: a.state, mine: !!a.mine, archived: !!a.archived, changedSince: a.changedSince ?? a.since, quietFor: a.quietFor }];
         case 'get': return ['get', { id: a.id }];
         case 'search': return ['search', { text: a.text }];
-        case 'add': return ['add', { list: a.list, title: a.title, description: a.description, state: a.state, due: a.due, remindBefore: a.remindBefore, owners, note: a.note, fields: a.fields }];
-        case 'edit': return ['edit', { id: a.id, title: a.title, description: a.description, due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, owners, fields: a.fields, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start }];
+        case 'add': return ['add', { list: a.list, title: a.title, description: a.description, state: a.state, due: a.due, remindBefore: a.remindBefore, owners, note: a.note, fields: a.fields, start: a.start, urgencyFrom: a.urgencyFrom, course: a.course, repeat: a.repeat, via: 'mcp', ...(a.attach === undefined || a.attach === null ? {} : { attach: Array.isArray(a.attach) ? a.attach : [a.attach] }) }];
+        case 'edit': return ['edit', { id: a.id, title: a.title, description: a.description, due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, owners, fields: a.fields, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start, via: 'mcp' }];
         case 'move': return ['move', { id: a.id, state: a.state, next: a.next }];
         case 'note': return a.delete !== undefined && a.delete !== null ? ['edit-note', { id: a.id, note: String(a.delete), text: '' }] : ['note', { id: a.id, text: a.text }];
         case 'attach': return ['attach', { id: a.id, kind: a.kind, ref: a.ref, title: a.title }];
@@ -292,7 +338,7 @@ export function serve(dir, { input = process.stdin, output = process.stdout, wai
             const { name, arguments: a = {} } = m.params ?? {};
             const what = asked(name, a);
             if (!what) return reply(m.id, undefined, { code: -32601, message: `no tool ${name}` });
-            const r = await ask(dir, what[0], what[1], wait ? { wait } : {});
+            const r = await askOp(dir, what[0], what[1], wait ? { wait } : {});
             return reply(m.id, { content: [{ type: 'text', text: r.ok ? r.text : `Not done: ${r.text}` }], ...(r.ok ? {} : { isError: true }) });
         }
         return reply(m.id, undefined, { code: -32601, message: `no method ${m.method}` });

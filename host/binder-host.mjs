@@ -16,8 +16,8 @@
  */
 import { appendFileSync, mkdirSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openStore, Refused, oneLine } from '../server/store.mjs';
-import { lines } from '../server/binder.mjs';
+import { openStore, Refused, oneLine, isMailAttach } from '../server/store.mjs';
+import { lines, attachOf, SOURCE_RULE } from '../server/binder.mjs';
 import { TEMPLATES } from '../server/templates.mjs';
 
 export { openStore, Refused, TEMPLATES };
@@ -52,8 +52,15 @@ export function matrixGuide(l, ids = [], people = []) {
         ...MATRIX_FIELDS.filter(([id]) => has(id)).map(([id, what]) => `  ${id}: ${what}`),
         `  binder edit ID --field urgence=80 --field importance=70${has('charge') ? ' --field charge=40' : ''}${has('delegabilite') ? ' --field delegabilite=20' : ''}`,
         ...ownerGuide(ids, people),
-        'Its urgency may instead rise on its own up to its due date: binder edit ID --due DATE --urgency-from DATE.',
-        'Or give it a course: urgency and importance at 2 to 4 dates, either or both changing, and the card moves between them by itself each day: binder edit ID --course "2026-11-10 40 60 linear; 2026-11-20 80 70 ease-in; 2026-11-30 95 90 linear" (day, urgency, importance, how it goes to the next: linear, ease-in, ease-out, ease-in-out, steps). A day is fixed (2026-11-20) or tied to the due date (due, due-7, due+3: days before or after it, following it when the due date moves); mix both as fits. Use it when you know how a card will evolve; --course none removes it. A card for later (in six months) gets a start: binder edit ID --start 2027-05-12; before that day the matrix does not show it.'].join('\n');
+        SOURCE_RULE,
+        'A card in time -- pick what fits each card, at add or with edit:',
+        '  a start, when it cannot begin before a day or work begins then: --start 2027-05-12 (the matrix hides it until then)',
+        '  a due, for a real deadline: --due 2026-12-20',
+        '  urgency rising by itself as the due nears: --due 2026-12-20 --urgency-from 2026-12-01',
+        '  a course, urgency and importance planned over days: --course "2026-12-01 40 60 linear; due-3 90 80 ease-in"',
+        '  a recurring task: --repeat 7',
+        '  a fixed point (urgence and importance, no date): only a standing priority with no date',
+        'A course in full: urgency and importance at 2 to 4 dates, either or both changing, and the card moves between them by itself each day: binder edit ID --course "2026-11-10 40 60 linear; 2026-11-20 80 70 ease-in; 2026-11-30 95 90 linear" (day, urgency, importance, how it goes to the next: linear, ease-in, ease-out, ease-in-out, steps). A day is fixed (2026-11-20) or tied to the due date (due, due-7, due+3: days before or after it, following it when the due date moves); mix both as fits. Use it when you know how a card will evolve; --course none removes it. A card for later (in six months) gets a start: binder edit ID --start 2027-05-12; before that day the matrix does not show it.'].join('\n');
 }
 /* Who may carry a card, by id: the person you work for first, then yourself ("me"), the other
    conversations, nobody. Without a roster, the ids already on the binder. */
@@ -76,13 +83,35 @@ export function ownerGuide(ids = [], people = []) {
         '  everyone who may carry one: binder people'];
 }
 /* What a card on a matrix still lacks to be placed and read: said after it is written. */
-export function matrixMissing(l, r) {
+export function matrixMissing(l, r, via = 'cli') {
     if (!isMatrix(l)) return '';
     const lack = r.course ? [] : ['urgence', 'importance'].filter((id) => r.fields?.[id] === undefined && !(id === 'urgence' && r.urgencyFrom && r.due));
     const out = [];
-    if (lack.length) out.push(`Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): binder edit ${r.id} ${lack.map((id) => `--field ${id}=..`).join(' ')}. "binder show ${l.id}" says what each means.`);
-    if (!(r.owners ?? []).length) out.push(`Nobody carries it: binder edit ${r.id} --owner <the person's id> (theirs), me (yours), or leave it. "binder people" gives the ids.`);
+    const cli = via === 'cli';
+    if (lack.length) out.push(cli ? `Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): binder edit ${r.id} ${lack.map((id) => `--field ${id}=..`).join(' ')}. "binder show ${l.id}" says what each means.`
+        : `Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): the edit tool, id ${r.id}, fields { ${lack.map((id) => `${id}: ..`).join(', ')} }. The show tool (list ${l.id}) says what each means.`);
+    if (!(r.owners ?? []).length) out.push(cli ? `Nobody carries it: binder edit ${r.id} --owner <the person's id> (theirs), me (yours), or leave it. "binder people" gives the ids.`
+        : `Nobody carries it: the edit tool, id ${r.id}, owner: the person's id (theirs), "me" (yours), or leave it. The people tool gives the ids.`);
     return out.join('\n');
+}
+
+/* After an agent's add on a matrix with no due, start or course: a point fixed in time, said so (16-12). */
+/* Each nudge in two wordings: the command's (binder ...), and one for a caller by MCP or any other host (the tools by
+   their names, no command), so a host relays it as it is (the MCP server asks with via: 'mcp'). */
+export const noDates = (id, via = 'cli') => (via === 'cli'
+    ? `Fixed point with no dates: if it has a start, a deadline or grows urgent, set --start / --due / --urgency-from / --course (binder edit ${id} ...).`
+    : `Fixed point with no dates: if it has a start, a deadline or grows urgent, set start / due / urgencyFrom / course with the edit tool (id ${id}).`);
+
+/* After an agent's add with nothing attached: where its source goes, while the agent still has it at hand. */
+export const noSource = (id, via = 'cli') => (via === 'cli'
+    ? `No source attached: if this card comes from a mail, a file or an event, attach it now: binder attach ${id} mail "mail:TARGET/MESSAGE-ID" "subject · sender · date", binder attach ${id} event EVENT-ID "title · date", binder attach ${id} file /work/PATH (MCP: attach; next time, add --attach REF).`
+    : `No source attached: if this card comes from a mail, a file or an event, attach it now with the attach tool: id ${id}, kind mail, event or file, its ref (mail:TARGET/MESSAGE-ID, the event's id, /work/PATH) and a title; next time, give add its attach.`);
+/* What an add by an agent is answered with, after it: what a matrix card lacks, a dateless matrix point, no source.
+   `card`: what store.record gives ({ list, record }); for a host that adds by itself (an API tool) too. */
+export function addNudges(card, who, via = 'cli') {
+    const { list: l, record: r } = card;
+    const agent = who?.kind !== 'person' && l.access === 'write';
+    return [matrixMissing(l, r, via), agent && isMatrix(l) && !r.due && !r.start && !r.course ? noDates(r.id, via) : '', agent && !r.attached.length ? noSource(r.id, via) : ''].filter(Boolean);
 }
 
 /* ---- what an agent reads: plain lines ---- */
@@ -126,7 +155,7 @@ export function say(op, data, list, people = []) {
             return out.join('\n');
         }
         case 'search': return data.length === 0 ? 'Nothing found.' : data.map((r) => `#${r.id} ${r.title} (${list(r.list)})`).join('\n');
-        case 'add': return `Added #${data.id}: ${data.title}.`;
+        case 'add': return [`Added #${data.id}: ${data.title}.`, ...(data.sources ? [`Attached: ${data.sources}.`] : []), ...(data.missed ?? []).map((m) => `Not attached: ${m}`)].join('\n');
         case 'edit': return `Changed #${data.id}.`;
         case 'move': return `#${data.id} is now ${data.stateName}.`;
         case 'note': return 'Noted.';
@@ -160,7 +189,23 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                 case 'show': data = store.list(a.list, who, { state: a.state, mine: a.mine, archived: a.archived, text: a.text, changedSince: a.changedSince, quietFor: a.quietFor }); break;
                 case 'get': data = store.record(a.id, who); break;
                 case 'search': data = store.search(a.text, who); break;
-                case 'add': data = store.add(a.list, { title: a.title, description: a.description, state: a.state, fields: a.fields, owners: me(a.owners), due: a.due, remindBefore: a.remindBefore, note: a.note }, who); break;
+                case 'add': {
+                    /* Its sources, attached at once (--attach, attach: []): each read and checked BEFORE the card is
+                       added, so a source named wrong adds nothing; one the store still refuses is said, the card kept. */
+                    const given = a.attach === undefined || a.attach === null ? [] : Array.isArray(a.attach) ? a.attach : [a.attach];
+                    const sources = given.map((x) => { try { return attachOf(x); } catch (error) { throw new Refused(error.message); } });
+                    for (const x of sources) {
+                        if (x.kind === 'mail' && !isMailAttach(x.ref)) throw new Refused(`a mail is attached by its ref, as Tether gives it (mail:TARGET/MESSAGE-ID), or a .eml file path -- not ${oneLine(x.ref, 80)}; nothing was added`);
+                        if (x.kind === 'link' && !/^https?:\/\//i.test(x.ref)) throw new Refused('a link starts with http:// or https://; nothing was added');
+                    }
+                    data = store.add(a.list, { title: a.title, description: a.description, state: a.state, fields: a.fields, owners: me(a.owners), due: a.due, remindBefore: a.remindBefore, note: a.note, start: a.start, urgencyFrom: a.urgencyFrom, course: a.course, repeat: a.repeat }, who);
+                    if (sources.length) {
+                        const missed = [];
+                        for (const x of sources) { try { store.attach(data.id, x, who); } catch (error) { if (!(error instanceof Refused)) throw error; missed.push(`${oneLine(x.ref, 80)} (${error.message})`); } }
+                        data = { ...data, sources: sources.length - missed.length, missed };
+                    }
+                    break;
+                }
                 case 'edit': data = store.edit(a.id, { title: a.title, description: a.description, fields: a.fields, owners: me(a.owners), due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start }, who); break;
                 case 'move': { const r = store.move(a.id, a.state, who, { next: a.next }); data = { ...r, stateName: store.record(r.id, who).list.states.find((x) => x.id === r.state)?.name }; break; }
                 case 'note': data = store.note(a.id, a.text, who); break;
@@ -220,7 +265,14 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
             }
             /* A card written on a matrix but not placed (or carried by nobody): said at once. */
             let more = '';
-            if ((op === 'add' || op === 'edit') && data?.id) { try { const d = store.record(data.id, who); more = matrixMissing(d.list, d.record); } catch { /* said without it */ } }
+            if ((op === 'add' || op === 'edit') && data?.id) {
+                try {
+                    const d = store.record(data.id, who);
+                    /* An agent's card with nothing attached: the nudge, the last line (16-12). */
+                    const via = a.via === 'mcp' ? 'mcp' : 'cli';
+                    more = op === 'add' ? addNudges(d, who, via).join('\n') : matrixMissing(d.list, d.record, via);
+                } catch { /* said without it */ }
+            }
             return { ok: true, text: [say(op, data, titleOf, op === 'show' ? people().filter((p) => p.id !== who.id) : []), more].filter(Boolean).join('\n'), data };
         } catch (error) {
             if (error instanceof Refused) return { ok: false, text: error.message };

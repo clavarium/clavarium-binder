@@ -95,6 +95,15 @@ export function facts(l, r, lang = 'en') {
 /* Whether a card's state says anything. It says nothing when the card is in the
  * first state and that is the list's only state not done, with no gate: then
  * "open" is what every card is until it is done. Any other state is said. */
+/* A clone dragged in the page (out of .binder): the binder's colours set on it, light or dark as the binder is. */
+const THEMED = ['--binder-bg', '--binder-text', '--binder-dim', '--binder-line', '--binder-panel', '--binder-action', '--binder-radius'];
+function themed(clone, from) {
+    try { const cs = getComputedStyle(from); for (const v of THEMED) { const x = cs.getPropertyValue(v); if (x) clone.style.setProperty(v, x.trim()); } } catch { /* the defaults */ }
+}
+/* A state's name as the binder view shows it, in the page's language (a list made in English says "Proposed";
+   a French page says « Proposé »): for a host showing states outside the binder (a side panel). */
+export const stateLabel = (st, words = {}) => (st ? words[`state:${st.name}`] ?? st.name : '');
+
 export function stateShown(l, r) {
     const open = l.states.filter((s) => !s.done);
     if (open.length !== 1 || l.states.some((s) => s.gate)) return true;
@@ -405,7 +414,7 @@ export function rich(text, tick = null) {
 export function mount(root, { call, words = {}, lang = 'en', people = () => [], picture = () => null, openAttached = null, place: start = null, onPlace = null, onBack = null, actions = null, discuss = null, endings = null } = {}) {
     const w = (k) => words[k] ?? k;
     /* A state's name as shown: a template's own name in the page's words (a list made in another language keeps its data). */
-    const sn = (st) => (st ? words[`state:${st.name}`] ?? st.name : '');
+    const sn = (st) => stateLabel(st, words);
     /* open: what of a record is being changed ('states', 'who', 'description', 'attach'); draft: what was typed, kept across a repaint. */
     const ui = { lists: [], at: start?.list ?? null, data: null, view: null, record: null, mode: 'list', archived: false, mine: false, error: '', open: null, more: false, draft: {}, focus: false, settings: null, templates: null, from: null };
     const box = h('div', { class: 'binder' });
@@ -503,7 +512,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const r = d.tab.getBoundingClientRect();
             d.offX = e.clientX - r.left; d.offY = e.clientY - r.top; d.moved = true;
             try { tabsEl.setPointerCapture(d.id); } catch { /* ok */ }
-            const clone = d.tab.cloneNode(true); clone.className = `${d.tab.className} binder-drag-clone`; clone.style.width = `${r.width}px`;
+            /* Out of the tabs, in the page: its own class gives it the tab's spacing ("Clients 0", never "Clients0"), its colours taken along. */
+            const clone = d.tab.cloneNode(true); clone.className = `${d.tab.className} binder-drag-clone binder-tab-clone`; clone.style.width = `${r.width}px`; themed(clone, tabsEl);
             document.body.append(clone); d.clone = clone; d.tab.classList.add('binder-drag-src');
         };
         const over = (e) => {
@@ -519,7 +529,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         tabsEl.addEventListener('pointerdown', (e) => {
             const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
             if (!tab) return;
-            d = { tab, list: tab.dataset.list, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, ready: e.pointerType === 'mouse', clone: null, hold: null, before: null };
+            clear(); swallow = false;
+            d = { tab, list: tab.dataset.list, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, mouse: e.pointerType === 'mouse', ready: e.pointerType === 'mouse', clone: null, hold: null, before: null };
             if (e.pointerType !== 'mouse') d.hold = setTimeout(() => { if (d) d.ready = true; }, 220);
         });
         tabsEl.addEventListener('pointermove', (e) => {
@@ -545,7 +556,14 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             } else clear();
         };
         tabsEl.addEventListener('pointerup', up);
-        tabsEl.addEventListener('pointercancel', () => { if (d?.moved) swallow = true; clear(); });
+        /* No click follows a cancel: swallowing "the next one" ate the next tap (16-12, tablet). */
+        tabsEl.addEventListener('pointercancel', clear);
+        /* tap-ok: a held finger is a drag, not a scroll: once the hold is ready the strip's pan is stopped here,
+           else Chrome takes the first move for a pan and cancels the pointer (16-12, Android tablet). A plain
+           tap or a quick swipe never reaches ready, so both stay the browser's. */
+        tabsEl.addEventListener('touchmove', (e) => { if (d?.ready && e.cancelable) e.preventDefault(); }, { passive: false });
+        /* A long hold is not a menu nor a selection while it can still become a drag. */
+        tabsEl.addEventListener('contextmenu', (e) => { if (d && !d.mouse) e.preventDefault(); });
         return tabsEl;
     }
     const top = () => h('div', { class: 'binder-top', 'data-one': ui.lists.length === 1 ? '' : null },
@@ -758,7 +776,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const r = d.card.getBoundingClientRect();
             d.offX = e.clientX - r.left; d.offY = e.clientY - r.top; d.moved = true;
             try { colsEl.setPointerCapture(d.id); } catch { /* ok */ }
-            const clone = d.card.cloneNode(true); clone.className = 'binder-card binder-drag-clone'; clone.style.width = `${r.width}px`;
+            const clone = d.card.cloneNode(true); clone.className = 'binder-card binder-drag-clone'; clone.style.width = `${r.width}px`; themed(clone, card);
             document.body.append(clone); d.clone = clone; d.card.classList.add('binder-drag-src');
         };
         const over = (e) => {
@@ -776,7 +794,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const card = e.target instanceof Element ? e.target.closest('.binder-card') : null;
             if (!card || e.target.closest('button, a, input, select, label, .binder-pill, .binder-state')) return;
             const col = card.closest('.binder-col');
-            d = { card, record: card.dataset.record, from: col?.dataset.state, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, ready: e.pointerType === 'mouse', clone: null, hold: null };
+            clear(); swallow = false;
+            d = { card, record: card.dataset.record, from: col?.dataset.state, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, mouse: e.pointerType === 'mouse', ready: e.pointerType === 'mouse', clone: null, hold: null };
             if (e.pointerType !== 'mouse') d.hold = setTimeout(() => { if (d) d.ready = true; }, 180);
         });
         colsEl.addEventListener('pointermove', (e) => {
@@ -798,7 +817,14 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             } else clear();
         };
         colsEl.addEventListener('pointerup', up);
-        colsEl.addEventListener('pointercancel', () => { if (d?.moved) swallow = true; clear(); });
+        /* No click follows a cancel: swallowing "the next one" ate the next tap (16-12, tablet). */
+        colsEl.addEventListener('pointercancel', clear);
+        /* tap-ok: a held finger is a drag, not a scroll: once the hold is ready the pan is stopped here, else
+           Chrome takes the first move for a scroll and cancels the pointer (16-12, Android tablet). A plain tap
+           or a quick swipe never reaches ready, so both stay the browser's. */
+        colsEl.addEventListener('touchmove', (e) => { if (d?.ready && e.cancelable) e.preventDefault(); }, { passive: false });
+        /* A long hold is not a menu nor a selection while it can still become a drag. */
+        colsEl.addEventListener('contextmenu', (e) => { if (d && !d.mouse) e.preventDefault(); });
         return colsEl;
     }
     function asColumns(l, records) {

@@ -252,12 +252,17 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-shot figcaption .binder-att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 
 /* Drag a card between columns. */
+.binder-tab-clone { display: inline-flex; align-items: center; gap: .5em; padding: .5em 1em .55em; white-space: nowrap; min-height: 2.5rem; font: inherit; font-weight: 600;
+  border: 1px solid var(--binder-line); border-radius: 10px 10px 0 0; background: var(--binder-bg); color: var(--binder-text); }
+.binder-tab-clone small { opacity: .8; font-size: .82em; font-variant-numeric: tabular-nums; }
 .binder-drag-clone { position: fixed; z-index: 1000; pointer-events: none; opacity: .92; box-shadow: 0 10px 30px rgb(0 0 0 / .3); transform: rotate(1.5deg); }
 .binder-card.binder-drag-src { opacity: .35; }
 .binder-col[data-over] { outline: 2px dashed var(--binder-action); outline-offset: -2px; background: color-mix(in srgb, var(--binder-action) 10%, var(--binder-panel)); }
 .binder-tabs button.binder-drag-src { opacity: .35; }
 .binder-tabs button[data-over] { box-shadow: inset 3px 0 0 var(--binder-action); }
-.binder-cols .binder-card { touch-action: pan-y; }
+/* A tab held to be dragged: no callout, no text picked (Android's long press). */
+.binder-tabs [role="tab"] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.binder-cols .binder-card { touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 /* The matrix: a square plot of four quadrants, bubbles placed by two scores. */
 .binder-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }

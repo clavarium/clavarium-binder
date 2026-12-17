@@ -14,9 +14,15 @@ owners, a due date (with an optional lead reminder a few days before it), and it
     binder add Batches "Dark mode" --description "The whole site in dark, for evening reading."
     binder note 12 "the login page only"
     binder attach 12 branch site:dark-mode
+    binder add Tasks "Quote for Ann" --attach "mail:work-mail/CAF12%40example.org | Quote · Ann · 4 Nov"
     binder move 12 Doing           past a gate, only once a person approved it
 
 Each verb says how it is used: `binder add --help`.
+
+A card born of a mail, a file or an event carries it: attached when the card is
+made (`--attach REF`, again for each: a mail's Tether ref `mail:...`, `event:ID`,
+a file path), or with `binder attach`. An agent's card added with nothing
+attached is answered with a line saying so.
 
 The description is for a person, read at a glance: short and clear, what it is
 and why, in 1 to 3 lines (paragraphs, `- ` lists, `**bold**` and links are

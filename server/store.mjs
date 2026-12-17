@@ -480,7 +480,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         },
 
         /* ---- records ---- */
-        add(given, { title, description, state, fields, owners, due, remindBefore, note } = {}, who) {
+        add(given, { title, description, state, fields, owners, due, remindBefore, note, start, urgencyFrom, course, repeat } = {}, who) {
             const w = whoOf(who);
             const list = listOf(given, w, 'add');
             const t = whole(oneLine(title, Infinity), 'a title', TITLE_MAX); if (!t) no('a record needs a title');
@@ -491,6 +491,13 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             const approved = isPerson(w) && past(list, st.id);
             if (!approved && past(list, st.id)) no(`only a person approves: add it as ${list.states[0].name}`);
             if (owners) shareCheck(list, ownersOf(owners), fields);
+            /* ITS DATES AT ONCE (16-12, as edit takes them): each read before the card is made, so one given wrong adds nothing. */
+            const dueAt0 = due ? dueOf(due) : undefined;
+            const startDay = start === undefined || start === null || start === '' || start === 'none' ? undefined : startOf(start);
+            const fromDay = urgencyFrom === undefined || urgencyFrom === null || urgencyFrom === '' || urgencyFrom === 'none' ? undefined : urgencyFromOf(urgencyFrom);
+            const c = course === undefined || course === null || course === '' || course === 'none' ? [] : courseOf(course);
+            if (c.length >= 2 && courseTied(c) && !dueAt0) no('a point of a course tied to the due date needs a due date');
+            const rhythm = repeat === undefined || repeat === null || repeat === '' || repeat === 'none' || repeat === false || repeat === 0 ? undefined : repeatOf(repeat);
             const id = String(s.next++);
             const d = descriptionOf(description);
             const r = { id, n: Number(id), list: list.id, title: t, ...(d ? { description: d } : {}), state: st.id, fields: {}, owners: [], notes: [], attached: [], created: stamp(), by: w.id, changed: stamp(), ...(approved ? { approved: true } : {}) };
@@ -498,7 +505,11 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             const firstFields = fields ? setFields(list, r, fields) : null;
             if (owners) r.owners = ownersOf(owners);
             const raised = shareRaise(list, r);
-            if (due) r.due = dueOf(due);
+            if (dueAt0) r.due = dueAt0;
+            if (startDay) r.start = startDay;
+            if (fromDay) r.urgencyFrom = fromDay;
+            if (c.length >= 2) r.course = c;
+            if (rhythm !== undefined) r.repeat = rhythm;
             if (remindBefore !== undefined && remindBefore !== null && remindBefore !== '') { const b = remindBeforeOf(remindBefore); if (b) r.remindBefore = b; }
             if (note) r.notes.push({ id: randomUUID(), at: stamp(), by: w, text: noteOf(note) });
             /* Its first scores too: the history is where its path on a matrix starts (#167). */
@@ -529,13 +540,13 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
                matrix reads it; absent, its urgency is the one set by hand. Never both. */
             if (urgencyFrom !== undefined) {
                 if (urgencyFrom === null || urgencyFrom === '' || urgencyFrom === 'none') { delete r.urgencyFrom; change.urgencyFrom = null; }
-                else { const day = oneLine(urgencyFrom, 20); if (!DUE.test(day) || dueAt(day) === null) no('urgency from: a date, 2026-11-04 (or 2026-11-04 09:00)'); r.urgencyFrom = change.urgencyFrom = day; }
+                else r.urgencyFrom = change.urgencyFrom = urgencyFromOf(urgencyFrom);
             }
             /* ITS START (02-11): a day before which a matrix does not show it (a card for in six months); absent,
                shown at once. */
             if (start !== undefined) {
                 if (start === null || start === '' || start === 'none') { delete r.start; change.start = null; }
-                else { const day = oneLine(start, 20).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day))) no('start: a day, 2027-05-12'); r.start = change.start = day; }
+                else r.start = change.start = startOf(start);
             }
             /* ITS COURSE (#267): urgency and importance at a few dates, the matrix moving it between them
                (CSS easing names). Empty or one point: no course, its fields as set. */
@@ -711,6 +722,8 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         if (list.length > OWNERS_MAX) no(`${OWNERS_MAX} owners at most`);
         return [...new Set(list)];
     }
+    function startOf(given) { const day = oneLine(given, 20).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day))) no('start: a day, 2027-05-12'); return day; }
+    function urgencyFromOf(given) { const day = oneLine(given, 20); if (!DUE.test(day) || dueAt(day) === null) no('urgency from: a date, 2026-11-04 (or 2026-11-04 09:00)'); return day; }
     function dueOf(given) {
         const d = oneLine(given, 20);
         if (!DUE.test(d) || dueAt(d) === null) no('a due date is 2026-11-04, or 2026-11-04 09:00');

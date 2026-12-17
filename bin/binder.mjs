@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { ask, findFolder, FOLDER, VERSION, VERBS, ALIASES, DIGEST } from '../server/binder.mjs';
+import { askOp, findFolder, FOLDER, VERSION, VERBS, ALIASES, DIGEST, SOURCE_RULE, attachOf } from '../server/binder.mjs';
 
 /* A usage line, then what it does: on one line when it fits, else below it; its notes below. */
 const PAD = 37;
@@ -31,6 +31,7 @@ ID: a record's number, 12 or #12. DATE: 2026-11-04, or "2026-11-04 09:00".
 A list (--owner, --field): comma-separated, or the option given again. --name=value is the same as --name value.
 A description is for a person: short and clear, what it is and why, 1 to 3 lines
 (Markdown-ish: "- " lists, **bold**, links). --description "" removes it.
+${SOURCE_RULE}
 An option binder does not know is refused. A title that starts with "-": put -- before it.
 You never approve: a person ticks what may go on. Talking with them stays in the chat.
 The folder used is --dir FOLDER, else $BINDER_DIR, else the nearest ${FOLDER} folder from here up.
@@ -112,13 +113,15 @@ export function read(argv) {
     const due = flags.due === 'none' ? '' : flags.due;
     const remind = flags['remind-before'] === undefined ? {} : { remindBefore: flags['remind-before'] === 'none' ? '' : flags['remind-before'] };
     const has = Object.keys(fields).length ? { fields } : {};
+    let attach;
+    try { attach = flags.attach === undefined ? {} : { attach: flags.attach.map(attachOf) }; } catch (error) { return { refused: `${error.message}. ${usage(verb)}` }; }
     switch (said === 'list' ? 'show' : said === 'new-list' ? 'new' : said) {
         case 'lists': return plain.length ? { refused: `binder alone lists; it takes nothing else ("${plain.join(' ')}"). ${usage('lists')}` } : ['lists', {}];
         case 'people': return ['people', {}];
         case 'show': return plain[0] ? ['show', { list: plain[0], state: flags.state, mine: !!flags.mine, archived: !!flags.archived, changedSince: flags['changed-since'] ?? flags.since, quietFor: flags['quiet-for'] }] : { refused: 'say which list: binder show LIST' };
         case 'get': return plain[0] ? ['get', { id: plain[0] }] : { refused: 'say which record: binder get ID' };
         case 'search': return plain.length ? ['search', { text: plain.join(' ') }] : { refused: 'say what to look for' };
-        case 'add': return plain.length >= 2 ? ['add', { list: plain[0], title: plain.slice(1).join(' '), state: flags.state, due, owners, note: flags.note, description: flags.description, ...remind, ...has }] : { refused: 'binder add LIST "title"' };
+        case 'add': return plain.length >= 2 ? ['add', { list: plain[0], title: plain.slice(1).join(' '), state: flags.state, due, owners, note: flags.note, description: flags.description, ...remind, ...has, ...(flags.start === undefined ? {} : { start: flags.start }), ...(flags['urgency-from'] === undefined ? {} : { urgencyFrom: flags['urgency-from'] }), ...(flags.course === undefined ? {} : { course: flags.course }), ...(flags.repeat === undefined ? {} : { repeat: flags.repeat }), ...attach }] : { refused: 'binder add LIST "title"' };
         case 'edit': return plain[0] ? ['edit', { id: plain[0], title: flags.title, description: flags.description, due, owners, ...remind, ...(flags.repeat === undefined ? {} : { repeat: flags.repeat }), ...(flags.cover === undefined ? {} : { cover: flags.cover === 'none' ? '' : flags.cover }), ...(flags['urgency-from'] === undefined ? {} : { urgencyFrom: flags['urgency-from'] === 'none' ? '' : flags['urgency-from'] }), ...(flags.course === undefined ? {} : { course: flags.course }), ...(flags.start === undefined ? {} : { start: flags.start === 'none' ? '' : flags.start }), ...has }] : { refused: 'say which record: binder edit ID' };
         case 'move': return plain.length === 2 ? ['move', { id: plain[0], state: plain[1], next: flags.next }] : { refused: 'binder move ID STATE' };
         case 'note':
@@ -183,7 +186,7 @@ export async function run(argv, { env = process.env, cwd = process.cwd(), wait, 
     if (what[0] === 'serve') return { code: 64, out: '', err: 'binder serve runs as a command of its own.\n' };
     const folder = findFolder({ dir, env, from: cwd });
     if (!folder) return { code: 2, out: '', err: `No ${FOLDER} folder here or above. Run it from your work folder, or give --dir FOLDER.\n` };
-    const r = await ask(folder, what[0], what[1], wait ? { wait } : {});
+    const r = await askOp(folder, what[0], what[1], wait ? { wait } : {});
     if (r.ok) return { code: 0, out: `${r.text}\n${what[0] === 'lists' && digest(folder) ? `\n${DIGEST}\n` : ''}`, err: '' };
     return { code: r.nokeeper ? 3 : 1, out: '', err: `Not done: ${r.text}\n` };
 }

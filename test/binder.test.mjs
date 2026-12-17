@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../server/store.mjs';
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
-import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf } from '../server/binder.mjs';
-import { say } from '../host/binder-host.mjs';
-import { blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
+import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE, TIME_RULE } from '../server/binder.mjs';
+import { say, noSource, noDates, addNudges, matrixMissing } from '../host/binder-host.mjs';
+import { stateLabel, blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
 import { DESCRIPTION_MAX, AGENT_LISTS_MAX, AGENT_LISTS_DEFAULT } from '../server/store.mjs';
 import { run, read, HELP, helpOf } from '../bin/binder.mjs';
@@ -1451,4 +1451,157 @@ test('two binders clicked quickly: the last one asked is drawn, never the late a
         assert.doesNotMatch(root.textContent, /Fix diff line numbers/, 'the late answer of the binder before is not drawn');
         b.destroy();
     } finally { for (const n of names) globalThis[n] = was[n]; }
+});
+
+test('a card born of a mail, a file or an event: the rule is said where an agent reads, and add takes the source at once', async () => {
+    /* The rule, in each place: binder --help, add, edit, note, attach (their MCP descriptions too), the digest, a matrix's guide. */
+    assert.match(SOURCE_RULE, /mail, a file or an event/);
+    for (const c of ['mail:', 'event:', '/work/']) assert.ok(SOURCE_RULE.includes(c), c);
+    assert.ok(HELP.includes(SOURCE_RULE));
+    for (const verb of ['add', 'edit', 'attach']) { assert.ok(VERBS[verb].text.includes(SOURCE_RULE), verb); assert.ok(helpOf(verb).includes(SOURCE_RULE), verb); }
+    assert.match(VERBS.note.text, /from a mail, a file or an event: attach that source/);
+    assert.ok(TOOLS.find((t) => t.name === 'add').description.includes(SOURCE_RULE));
+    assert.ok(TOOLS.find((t) => t.name === 'add').inputSchema.properties.attach);
+    assert.match(DIGEST, /--attach SOURCE/);
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    assert.ok(k.act('show', { list: prio.id }, ME).text.includes(SOURCE_RULE), 'the matrix says it too');
+    const l = k.store.createList({ template: 'simple', title: 'Sujets' }, ME);
+    k.store.grant(l.id, BOT.id, 'write', ME);
+    /* Nothing attached: the nudge, its last line. */
+    const bare = k.act('add', { list: l.id, title: 'Devis' }, BOT);
+    assert.equal(bare.ok, true, bare.text);
+    assert.match(bare.text.split('\n').at(-1), new RegExp(`^No source attached: if this card comes from a mail, a file or an event, attach it now: binder attach ${bare.data.id} `));
+    assert.doesNotMatch(k.act('add', { list: l.id, title: 'Mine' }, ME).text, /No source attached/, 'a person is not nudged');
+    /* Its sources at once, by the command line: a mail ref, an event ref, a file path. */
+    const MAIL = 'mail:work-mail/CAF12%40example.org?in=INBOX&uid=7';
+    const line = read(['add', l.id, 'Atelier', '--attach', `${MAIL} | RE: atelier · Ann · 4 Nov`, '--attach', 'event:evt-9f3 | Atelier · 10 Nov 14:00', '--attach', '/work/quotes/quote-ann.pdf']);
+    assert.deepEqual(line[1].attach, [{ kind: 'mail', ref: MAIL, title: 'RE: atelier · Ann · 4 Nov' }, { kind: 'event', ref: 'evt-9f3', title: 'Atelier · 10 Nov 14:00' }, { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: '' }]);
+    const full = k.act(...line, BOT);
+    assert.equal(full.ok, true, full.text);
+    assert.match(full.text, /^Attached: 3\.$/m);
+    assert.doesNotMatch(full.text, /No source attached/);
+    const got = k.store.record(full.data.id, ME).record.attached;
+    assert.deepEqual(got.map((a) => [a.kind, a.ref]), [['mail', MAIL], ['event', 'evt-9f3'], ['file', '/work/quotes/quote-ann.pdf']]);
+    assert.equal(got[0].title, 'RE: atelier · Ann · 4 Nov');
+    /* By MCP: attach: [], strings or { kind, ref, title }. */
+    const mcp = k.act(...asked('add', { list: l.id, title: 'Réunion', attach: ['event:evt-1 | Réunion · 12 Nov', { kind: 'file', ref: './notes.md' }] }), BOT);
+    assert.match(mcp.text, /^Attached: 2\.$/m);
+    assert.deepEqual(k.store.record(mcp.data.id, ME).record.attached.map((a) => a.kind), ['event', 'file']);
+    /* A source named wrong adds nothing; one with no kind it can read is refused by the command. */
+    const count = k.store.list(l.id, ME).records.length;
+    assert.equal(k.act('add', { list: l.id, title: 'X', attach: [{ kind: 'mail', ref: '42' }] }, BOT).ok, false);
+    assert.equal(k.store.list(l.id, ME).records.length, count, 'nothing added');
+    assert.match(read(['add', l.id, 'X', '--attach', 'evt-9f3']).refused, /say its kind first/);
+});
+
+test('add --attach through the folder: the command attaches the sources, even when the keeper does not know them', async () => {
+    const store = tmp(); const side = tmp();
+    const k = keeper(store, { sides: () => [{ dir: side, who: BOT }] });
+    const l = k.store.createList({ template: 'simple', title: 'Sujets' }, ME);
+    k.store.grant(l.id, BOT.id, 'write', ME);
+    const timer = setInterval(() => k.pump(), 20);
+    try {
+        const one = await run(['add', l.id, 'Devis', '--attach', 'mail:work-mail/AB%40example.org | Devis · Ann', '--attach', 'event:evt-2'], { env: { BINDER_DIR: side }, wait: 3000 });
+        assert.equal(one.code, 0, one.err);
+        assert.match(one.out, /Attached: 2\./);
+    } finally { clearInterval(timer); }
+    /* An older keeper, which drops attach and says nothing of it: the command attaches them itself, one ask each. */
+    const old = tmp(); const seen = new Set(); const asks = [];
+    const answer = setInterval(() => {
+        if (!existsSync(join(old, 'asks.jsonl'))) return;
+        for (const q of readFileSync(join(old, 'asks.jsonl'), 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x))) {
+            if (seen.has(q.id)) continue; seen.add(q.id); asks.push(q);
+            appendFileSync(join(old, 'answers.jsonl'), `${JSON.stringify({ ask: q.id, at: new Date().toISOString(), ok: true, text: q.op === 'add' ? 'Added #7: Devis.' : 'Attached.' })}\n`);
+        }
+    }, 20);
+    try {
+        const two = await run(['add', 'L', 'Devis', '--attach', 'event:evt-2 | RDV', '--attach', '/work/a.pdf'], { env: { BINDER_DIR: old }, wait: 3000 });
+        assert.equal(two.code, 0, two.err);
+        assert.deepEqual(asks.filter((q) => q.op === 'attach').map((q) => q.args), [{ id: '7', kind: 'event', ref: 'evt-2', title: 'RDV' }, { id: '7', kind: 'file', ref: '/work/a.pdf', title: '' }]);
+        assert.match(two.out, /Attached: event evt-2\.\nAttached: file \/work\/a\.pdf\./);
+    } finally { clearInterval(answer); }
+});
+
+test('a matrix card in time: add, edit and the matrix guide say when a start, a due, a rising urgency or a course fits; add takes them; a dateless add is nudged', () => {
+    for (const c of ['--start 2027-05-12', '--due 2026-12-20', '--urgency-from 2026-12-01', '--course "2026-12-01 40 60 linear; due-3 90 80 ease-in"', '--repeat 7', 'standing priority']) assert.ok(TIME_RULE.includes(c), c);
+    for (const verb of ['add', 'edit']) { assert.ok(VERBS[verb].text.includes(TIME_RULE), verb); assert.ok(TOOLS.find((t) => t.name === VERBS[verb].tool).description.includes(TIME_RULE), verb); }
+    for (const p of ['start', 'urgencyFrom', 'course', 'repeat']) assert.ok(TOOLS.find((t) => t.name === 'add').inputSchema.properties[p], p);
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const shown = k.act('show', { list: prio.id }, ME).text;
+    for (const c of ['a start, when it cannot begin before a day or work begins then: --start 2027-05-12', 'a due, for a real deadline: --due 2026-12-20', 'urgency rising by itself as the due nears: --due 2026-12-20 --urgency-from 2026-12-01', 'a course, urgency and importance planned over days: --course', 'a fixed point (urgence and importance, no date): only a standing priority with no date']) assert.ok(shown.includes(c), c);
+    /* A dateless card on a matrix, by an agent: the nudge; by a person, or with a date, or on a plain list: none. */
+    const fixed = k.act('add', { list: prio.id, title: 'Fixe', fields: { urgence: 50, importance: 50 }, owners: ['me'] }, BOT);
+    assert.ok(fixed.text.includes(`Fixed point with no dates: if it has a start, a deadline or grows urgent, set --start / --due / --urgency-from / --course (binder edit ${fixed.data.id} ...).`), fixed.text);
+    assert.doesNotMatch(k.act('add', { list: prio.id, title: 'Mine' }, ME).text, /Fixed point/);
+    assert.doesNotMatch(k.act('add', { list: prio.id, title: 'Later', start: '2027-05-12' }, BOT).text, /Fixed point/);
+    const simple = k.store.createList({ template: 'simple', title: 'Simple' }, ME); k.store.grant(simple.id, BOT.id, 'write', ME);
+    assert.doesNotMatch(k.act('add', { list: simple.id, title: 'Plain' }, BOT).text, /Fixed point/);
+    /* Each in one call, by the command line and by MCP. */
+    const line = read(['add', prio.id, 'Rapport', '--due', '2026-12-20', '--urgency-from', '2026-12-01', '--start', '2026-11-25', '--repeat', '7', '--field', 'importance=70']);
+    const rising = k.act(...line, BOT);
+    assert.equal(rising.ok, true, rising.text);
+    assert.doesNotMatch(rising.text, /Fixed point/);
+    const r1 = k.store.record(rising.data.id, ME).record;
+    assert.deepEqual([r1.due, r1.urgencyFrom, r1.start, r1.repeat], ['2026-12-20', '2026-12-01', '2026-11-25', 7]);
+    const planned = k.act(...asked('add', { list: prio.id, title: 'Salon', due: '2026-12-20', course: '2026-12-01 40 60 linear; due-3 90 80 ease-in' }), BOT);
+    assert.equal(planned.ok, true, planned.text);
+    assert.equal(k.store.record(planned.data.id, ME).record.course.length, 2);
+    /* A date given wrong adds nothing. */
+    const count = k.store.list(prio.id, ME).records.length;
+    assert.equal(k.act('add', { list: prio.id, title: 'X', start: 'soon' }, BOT).ok, false);
+    assert.equal(k.act('add', { list: prio.id, title: 'X', course: 'due-3 90 80 linear; due 95 90 linear' }, BOT).ok, false, 'a course tied to the due needs one');
+    assert.equal(k.store.list(prio.id, ME).records.length, count);
+});
+
+test('the nudges in two wordings: the command\'s, and a neutral one for MCP or a host (tools by name), relayed as they are', () => {
+    for (const [cli, mcp] of [[noSource('9'), noSource('9', 'mcp')], [noDates('9'), noDates('9', 'mcp')]]) {
+        assert.match(cli, /binder (attach|edit) 9/);
+        assert.doesNotMatch(mcp, /binder|--/, mcp);
+        assert.match(mcp, /the (attach|edit) tool/);
+        assert.match(mcp, /\b9\b/);
+    }
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const viaMcp = k.act(...asked('add', { list: prio.id, title: 'Par MCP' }), BOT);
+    assert.ok(viaMcp.text.includes(noSource(viaMcp.data.id, 'mcp')), viaMcp.text);
+    assert.ok(viaMcp.text.includes(noDates(viaMcp.data.id, 'mcp')), viaMcp.text);
+    assert.doesNotMatch(viaMcp.text, /binder attach|binder edit \d+ \.\.\./);
+    const viaCli = k.act(...read(['add', prio.id, 'Par la commande']), BOT);
+    assert.ok(viaCli.text.includes(noSource(viaCli.data.id)), viaCli.text);
+    /* A host that adds by itself (an API tool) asks the same lines. */
+    const lines = addNudges(k.store.record(viaMcp.data.id, BOT), BOT, 'mcp');
+    assert.deepEqual(lines.slice(-2), [noDates(viaMcp.data.id, 'mcp'), noSource(viaMcp.data.id, 'mcp')]);
+    assert.deepEqual(addNudges(k.store.record(viaMcp.data.id, ME), ME, 'mcp').filter((x) => /Fixed point|No source/.test(x)), [], 'a person: none');
+});
+
+test('a state named as the binder view names it, for a host\'s side panel: « Proposé » on a French page', () => {
+    const fr = JSON.parse(readFileSync(new URL('../ui/texts/fr.json', import.meta.url), 'utf8'));
+    assert.equal(stateLabel({ name: 'Proposed' }, fr), 'Proposé');
+    assert.equal(stateLabel({ name: 'Proposed' }, {}), 'Proposed');
+    assert.equal(stateLabel({ name: 'À relire' }, fr), 'À relire', 'a name of its own stays');
+    assert.equal(stateLabel(null, fr), '');
+});
+
+test('a matrix card not placed or carried by nobody: said in the command\'s words, or neutrally for MCP and hosts (add and edit)', () => {
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const viaMcp = k.act(...asked('add', { list: prio.id, title: 'Par MCP' }), BOT);
+    const id = viaMcp.data.id;
+    assert.match(viaMcp.text, new RegExp(`^Nobody carries it: the edit tool, id ${id}, owner: the person's id \\(theirs\\), "me" \\(yours\\), or leave it\\. The people tool gives the ids\\.$`, 'm'));
+    assert.match(viaMcp.text, new RegExp(`^Not on the matrix yet: it needs urgence and importance \\(0 to 100\\): the edit tool, id ${id}, fields \\{ urgence: \\.\\., importance: \\.\\. \\}\\.`, 'm'));
+    assert.doesNotMatch(viaMcp.text, /binder |--/, 'no command named for an MCP caller');
+    const card = k.store.record(id, BOT);
+    assert.deepEqual(addNudges(card, BOT, 'mcp').slice(0, 1), [matrixMissing(card.list, card.record, 'mcp')]);
+    const edited = k.act(...asked('edit', { id, fields: { urgence: 50 } }), BOT);
+    assert.match(edited.text, /Not on the matrix yet: it needs importance \(0 to 100\): the edit tool/);
+    assert.match(edited.text, /Nobody carries it: the edit tool/);
+    /* The command keeps its words. */
+    const viaCli = k.act(...read(['add', prio.id, 'Par la commande']), BOT);
+    assert.match(viaCli.text, new RegExp(`Nobody carries it: binder edit ${viaCli.data.id} --owner`));
+    assert.match(k.act(...read(['edit', id, '--title', 'X']), BOT).text, new RegExp(`Nobody carries it: binder edit ${id} --owner`));
 });
