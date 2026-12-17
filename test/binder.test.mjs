@@ -7,7 +7,7 @@ import { openStore, Refused, courseOf, courseAt as courseAtServer } from '../ser
 import { seed } from '../server/templates.mjs';
 import { keeper } from '../host/binder-host.mjs';
 import { ask, asked, TOOLS, VERBS, ALIASES, DIGEST, listOf, SOURCE_RULE, TIME_RULE } from '../server/binder.mjs';
-import { say, noSource, noDates, addNudges } from '../host/binder-host.mjs';
+import { say, noSource, noDates, addNudges, matrixMissing } from '../host/binder-host.mjs';
 import { stateLabel, blocks, toggled, inline, firstLine, rich, facts, isPicture, pictures, coverOf, imageOf, stateShown, canMatrix, score, trailOf, placeNames, spreadOf, courseAt, urgencyOf, importanceOf, notYet, lateOf, callingOf, MATRIX_AXES, KEYS, mount } from '../ui/binder-ui.js';
 import { isPicture as storeIsPicture } from '../server/store.mjs';
 import { DESCRIPTION_MAX, AGENT_LISTS_MAX, AGENT_LISTS_DEFAULT } from '../server/store.mjs';
@@ -1584,4 +1584,24 @@ test('a state named as the binder view names it, for a host\'s side panel: « Pr
     assert.equal(stateLabel({ name: 'Proposed' }, {}), 'Proposed');
     assert.equal(stateLabel({ name: 'À relire' }, fr), 'À relire', 'a name of its own stays');
     assert.equal(stateLabel(null, fr), '');
+});
+
+test('a matrix card not placed or carried by nobody: said in the command\'s words, or neutrally for MCP and hosts (add and edit)', () => {
+    const k = keeper(tmp());
+    const prio = k.act('create-list', { template: 'priorities', title: 'Matrice' }, ME).data;
+    k.store.grant(prio.id, BOT.id, 'write', ME);
+    const viaMcp = k.act(...asked('add', { list: prio.id, title: 'Par MCP' }), BOT);
+    const id = viaMcp.data.id;
+    assert.match(viaMcp.text, new RegExp(`^Nobody carries it: the edit tool, id ${id}, owner: the person's id \\(theirs\\), "me" \\(yours\\), or leave it\\. The people tool gives the ids\\.$`, 'm'));
+    assert.match(viaMcp.text, new RegExp(`^Not on the matrix yet: it needs urgence and importance \\(0 to 100\\): the edit tool, id ${id}, fields \\{ urgence: \\.\\., importance: \\.\\. \\}\\.`, 'm'));
+    assert.doesNotMatch(viaMcp.text, /binder |--/, 'no command named for an MCP caller');
+    const card = k.store.record(id, BOT);
+    assert.deepEqual(addNudges(card, BOT, 'mcp').slice(0, 1), [matrixMissing(card.list, card.record, 'mcp')]);
+    const edited = k.act(...asked('edit', { id, fields: { urgence: 50 } }), BOT);
+    assert.match(edited.text, /Not on the matrix yet: it needs importance \(0 to 100\): the edit tool/);
+    assert.match(edited.text, /Nobody carries it: the edit tool/);
+    /* The command keeps its words. */
+    const viaCli = k.act(...read(['add', prio.id, 'Par la commande']), BOT);
+    assert.match(viaCli.text, new RegExp(`Nobody carries it: binder edit ${viaCli.data.id} --owner`));
+    assert.match(k.act(...read(['edit', id, '--title', 'X']), BOT).text, new RegExp(`Nobody carries it: binder edit ${id} --owner`));
 });

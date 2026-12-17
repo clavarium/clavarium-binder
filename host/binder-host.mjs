@@ -83,12 +83,15 @@ export function ownerGuide(ids = [], people = []) {
         '  everyone who may carry one: binder people'];
 }
 /* What a card on a matrix still lacks to be placed and read: said after it is written. */
-export function matrixMissing(l, r) {
+export function matrixMissing(l, r, via = 'cli') {
     if (!isMatrix(l)) return '';
     const lack = r.course ? [] : ['urgence', 'importance'].filter((id) => r.fields?.[id] === undefined && !(id === 'urgence' && r.urgencyFrom && r.due));
     const out = [];
-    if (lack.length) out.push(`Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): binder edit ${r.id} ${lack.map((id) => `--field ${id}=..`).join(' ')}. "binder show ${l.id}" says what each means.`);
-    if (!(r.owners ?? []).length) out.push(`Nobody carries it: binder edit ${r.id} --owner <the person's id> (theirs), me (yours), or leave it. "binder people" gives the ids.`);
+    const cli = via === 'cli';
+    if (lack.length) out.push(cli ? `Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): binder edit ${r.id} ${lack.map((id) => `--field ${id}=..`).join(' ')}. "binder show ${l.id}" says what each means.`
+        : `Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): the edit tool, id ${r.id}, fields { ${lack.map((id) => `${id}: ..`).join(', ')} }. The show tool (list ${l.id}) says what each means.`);
+    if (!(r.owners ?? []).length) out.push(cli ? `Nobody carries it: binder edit ${r.id} --owner <the person's id> (theirs), me (yours), or leave it. "binder people" gives the ids.`
+        : `Nobody carries it: the edit tool, id ${r.id}, owner: the person's id (theirs), "me" (yours), or leave it. The people tool gives the ids.`);
     return out.join('\n');
 }
 
@@ -108,7 +111,7 @@ export const noSource = (id, via = 'cli') => (via === 'cli'
 export function addNudges(card, who, via = 'cli') {
     const { list: l, record: r } = card;
     const agent = who?.kind !== 'person' && l.access === 'write';
-    return [matrixMissing(l, r), agent && isMatrix(l) && !r.due && !r.start && !r.course ? noDates(r.id, via) : '', agent && !r.attached.length ? noSource(r.id, via) : ''].filter(Boolean);
+    return [matrixMissing(l, r, via), agent && isMatrix(l) && !r.due && !r.start && !r.course ? noDates(r.id, via) : '', agent && !r.attached.length ? noSource(r.id, via) : ''].filter(Boolean);
 }
 
 /* ---- what an agent reads: plain lines ---- */
@@ -266,7 +269,8 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                 try {
                     const d = store.record(data.id, who);
                     /* An agent's card with nothing attached: the nudge, the last line (16-12). */
-                    more = op === 'add' ? addNudges(d, who, a.via === 'mcp' ? 'mcp' : 'cli').join('\n') : matrixMissing(d.list, d.record);
+                    const via = a.via === 'mcp' ? 'mcp' : 'cli';
+                    more = op === 'add' ? addNudges(d, who, via).join('\n') : matrixMissing(d.list, d.record, via);
                 } catch { /* said without it */ }
             }
             return { ok: true, text: [say(op, data, titleOf, op === 'show' ? people().filter((p) => p.id !== who.id) : []), more].filter(Boolean).join('\n'), data };

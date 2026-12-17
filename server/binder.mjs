@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.1.71-next.5';
+export const VERSION = '0.1.71-next.6';
 export const FOLDER = '.binder';
 /* How long an ask waits for its answer. The keeper answers within a second or two. */
 export const WAIT_MS = 45_000;
@@ -309,7 +309,7 @@ export function asked(name, a = {}) {
         case 'get': return ['get', { id: a.id }];
         case 'search': return ['search', { text: a.text }];
         case 'add': return ['add', { list: a.list, title: a.title, description: a.description, state: a.state, due: a.due, remindBefore: a.remindBefore, owners, note: a.note, fields: a.fields, start: a.start, urgencyFrom: a.urgencyFrom, course: a.course, repeat: a.repeat, via: 'mcp', ...(a.attach === undefined || a.attach === null ? {} : { attach: Array.isArray(a.attach) ? a.attach : [a.attach] }) }];
-        case 'edit': return ['edit', { id: a.id, title: a.title, description: a.description, due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, owners, fields: a.fields, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start }];
+        case 'edit': return ['edit', { id: a.id, title: a.title, description: a.description, due: a.due, remindBefore: a.remindBefore, repeat: a.repeat, owners, fields: a.fields, cover: a.cover, urgencyFrom: a.urgencyFrom, course: a.course, start: a.start, via: 'mcp' }];
         case 'move': return ['move', { id: a.id, state: a.state, next: a.next }];
         case 'note': return a.delete !== undefined && a.delete !== null ? ['edit-note', { id: a.id, note: String(a.delete), text: '' }] : ['note', { id: a.id, text: a.text }];
         case 'attach': return ['attach', { id: a.id, kind: a.kind, ref: a.ref, title: a.title }];
