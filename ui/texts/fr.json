@@ -231,6 +231,7 @@
   "after-short": "ap.",
   "lines": "Lignées",
   "centred-on": "Centré sur",
+  "parents-of": "Parents de {name}",
   "unlinked": "Lien retiré",
   "date-hint": "ex. 1950, vers 1850, 1956-06-02"
 }

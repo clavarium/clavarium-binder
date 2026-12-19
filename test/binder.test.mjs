@@ -1762,6 +1762,36 @@ test('the family tree: generations down, couples side by side, children under th
     for (const xs of Object.values(rows)) { xs.sort((x, y) => x - y); for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= TREE.CW, 'no overlap'); }
     assert.ok(T.people.every((p) => p.x >= 0 && p.x + TREE.CW <= T.width), 'all on the canvas');
 });
+test('the family tree around a person: their own family on one side, their partner\'s family on the other, the rest after', async () => {
+    const { treeLayout, TREE } = await import('../ui/binder-ui.js');
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const couple = (x, y, kids) => { link({ from: x, kind: 'partner', to: y }); for (const c of kids) { link({ from: x, kind: 'parent', to: c }); link({ from: y, kind: 'parent', to: c }); } };
+    /* His side, hers, and a family of strangers born in between (birth order alone would put them in the middle). */
+    const [h1, h2, hs, me] = [add('Ash', { born: '1900' }), add('Bea', { born: '1902' }), add('Cal', { born: '1925' }), add('Dan', { born: '1930' })];
+    couple(h1, h2, [hs, me]);
+    const [o1, o2, o3] = [add('Odo', { born: '1901' }), add('Opa', { born: '1903' }), add('Oli', { born: '1928' })];
+    couple(o1, o2, [o3]);
+    const [w1, w2, ws, wife] = [add('Wes', { born: '1904' }), add('Wyn', { born: '1906' }), add('Wil', { born: '1929' }), add('Zoe', { born: '1932' })];
+    couple(w1, w2, [ws, wife]);
+    const [k1, k2] = [add('Kit', { born: '1960' }), add('Kim', { born: '1962' })];
+    couple(me, wife, [k1, k2]);
+    const records = k.store.list(l.id, ME).records;
+    const t = treeLayout(k.store.list(l.id, ME).list, records, { focus: me });
+    const x = Object.fromEntries(t.people.map((p) => [p.id, p.x]));
+    assert.equal(Math.abs(x[me] - x[wife]), TREE.CW + TREE.CG, 'the couple side by side');
+    assert.ok([h1, h2, hs].every((id) => x[id] < x[me]) && [w1, w2, ws].every((id) => x[id] > x[wife]), 'his family on his side, hers on hers');
+    const hers = Math.max(x[w1], x[w2], x[ws]); assert.ok([o1, o2, o3].every((id) => x[id] > hers), 'the strangers after: nothing between a partner and her family');
+    assert.ok(Math.abs(x[wife] - (x[w1] + x[w2]) / 2) <= 2 * (TREE.CW + TREE.CG), 'her parents near her');
+    assert.ok(t.couples.every((c) => c.adjacent), 'every couple side by side');
+    /* No two cards on one another; the same drawing for the same tree. */
+    const rows = {}; for (const p of t.people) (rows[p.g] ??= []).push(p.x);
+    for (const xs of Object.values(rows)) { xs.sort((a, b) => a - b); for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= TREE.CW); }
+    assert.deepEqual(treeLayout(k.store.list(l.id, ME).list, records.map((r) => ({ ...r })), { focus: me }).people.map((p) => p.x), t.people.map((p) => p.x));
+    /* Centred on a child: the parents' couple is the middle. */
+    const t2 = treeLayout(k.store.list(l.id, ME).list, records, { focus: k1 }); const x2 = Object.fromEntries(t2.people.map((p) => [p.id, p.x]));
+    assert.ok(x2[h1] < x2[me] && x2[w1] > x2[wife]);
+});
 test('the Relations view: offered on a People list alone; the tree drawn, a card opens on a tap, the list kept for a screen reader; a card\'s family rows', async () => {
     class Node { constructor() { this.childNodes = []; } append(...k) { for (const c of k) { c.parent = this; this.childNodes.push(c); } }
         replaceChildren(...k) { this.childNodes = []; this.append(...k); } remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this); }

@@ -216,6 +216,7 @@
   "after-short": "aft.",
   "lines": "Family lines",
   "centred-on": "Centred on",
+  "parents-of": "{name}'s parents",
   "unlinked": "Link removed",
   "date-hint": "e.g. 1950, about 1850, 1956-06-02"
 }
