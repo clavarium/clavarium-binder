@@ -256,5 +256,9 @@
   "binders-recent": "Récents",
   "binders-find": "Chercher un classeur",
   "binders-none": "Aucun classeur de ce nom",
-  "close": "Fermer"
+  "close": "Fermer",
+  "cards-n": "{n} fiches",
+  "cards-1": "1 fiche",
+  "binders-found": "{n} classeurs trouvés",
+  "binders-found-1": "1 classeur trouvé"
 }

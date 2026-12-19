@@ -57,3 +57,22 @@ test('one sheet for both: the title button (narrow) and « All ▾ » (wide) ope
     assert.match(css, /@container \(max-width: 560px\) \{[^}]*\.binder-tabs, \.binder-all \{ display: none; \}/);
     assert.match(css, /\.binder-seg-icons/);
 });
+
+/* 20-12, the accessibility and one-hand reviews: counts said as cards, the search's result said, « Close » under the thumb,
+   the binder shown marked ✓ wherever it is listed (Recent and All). */
+test('the sheet speaks: « 3 fiches », the number found; « Fermer » at its foot; the binder shown ticked in both parts', () => {
+    const ui = read('binder-ui.js');
+    const sheet = ui.slice(ui.indexOf('function syncSheet('), ui.indexOf('// end of the sheet'));
+    assert.match(sheet, /h\('small', \{ 'aria-hidden': 'true' \}, String\(l\.count \?\? ''\)\), h\('span', \{ class: 'binder-sr' \}, cardsWord\(l\.count\)\)/, 'a count read as cards');
+    assert.match(sheet, /h\('p', \{ class: 'binder-sr', 'aria-live': 'polite' \}\)/, 'a polite live region');
+    assert.match(sheet, /found\.textContent = q \? /, 'the number found said only while searching');
+    assert.match(sheet, /find, body, h\('div', \{ class: 'binder-sheet-foot' \}, h\('button', \{ type: 'button', class: 'binder-sheet-close'/, '« Fermer » at the foot');
+    assert.match(sheet, /l\.id === ui\.at \? h\('span', \{ class: 'binder-sheet-check', 'aria-hidden': 'true' \}, '✓'\) : null/, 'ticked, wherever it is listed');
+    assert.match(sheet, /onclick: closeSheet \}\), panel\)/, 'a tap on the shade still closes it');
+    const fr = JSON.parse(read('texts/fr.json')); const en = JSON.parse(read('texts/en.json'));
+    assert.equal(fr['cards-n'], '{n} fiches'); assert.equal(fr['cards-1'], '1 fiche'); assert.equal(en['cards-n'], '{n} cards');
+    assert.equal(fr['binders-found'], '{n} classeurs trouvés'); assert.equal(fr['binders-found-1'], '1 classeur trouvé');
+    for (const k of ['cards-n', 'cards-1', 'binders-found', 'binders-found-1']) assert.ok(KEYS.includes(k), k);
+    assert.match(read('binder-ui.css'), /\.binder-sr \{ position: absolute; width: 1px; height: 1px;/);
+    assert.match(read('binder-ui.css'), /\.binder-sheet-foot \{[^}]*position: sticky; bottom: 0/);
+});

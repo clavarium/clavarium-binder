@@ -241,5 +241,9 @@
   "binders-recent": "Recent",
   "binders-find": "Find a binder",
   "binders-none": "No binder by that name",
-  "close": "Close"
+  "close": "Close",
+  "cards-n": "{n} cards",
+  "cards-1": "1 card",
+  "binders-found": "{n} binders found",
+  "binders-found-1": "1 binder found"
 }

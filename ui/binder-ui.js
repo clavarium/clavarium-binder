@@ -34,7 +34,7 @@ export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'm
     'op-add', 'op-edit', 'op-move', 'op-note', 'op-edit-note', 'op-remove-note', 'op-attach', 'op-detach', 'op-archive', 'op-restore', 'op-delete',
     'matrix', 'to-place', 'q-do', 'q-plan', 'q-delegate', 'q-later', 'legend-size', 'legend-colour', 'recurrent', 'retype', 'retype-hint', 'retype-apply', 'no-repeat', 'repeat-free', 'open-card', 'fullscreen', 'fullscreen-exit',
     'legend-me', 'legend-none', 'delegability', 'shortcuts', 'mx-all', 'mx-mine', 'mx-deleg', 'all-hidden', 'urgency', 'urgency-hand', 'urgency-auto', 'urgency-from', 'auto', 'mx-move', 'mx-moved', 'mx-moved-hand', 'undo', 'my-share', 'nobody-yet', 'delegable-to', 'late', 'due-soon', 'to-handle', 'pick-point', 'lvl-low', 'lvl-mid', 'lvl-high', 'q-do-why', 'q-plan-why', 'q-delegate-why', 'q-later-why', 'start', 'soon', 'mail-old', 'mail-ref-hint',
-    'binders-in-all', 'binders-n', 'binders-all', 'binders-recent', 'binders-find', 'binders-none', 'close']);
+    'binders-in-all', 'binders-n', 'binders-all', 'binders-recent', 'binders-find', 'binders-none', 'close', 'cards-n', 'cards-1', 'binders-found', 'binders-found-1']);
 const KINDS = ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'];
 const ICON = { message: '💬', file: '📄', asset: '🗄', branch: '⑂', commit: '◉', link: '🔗', record: '▣', mail: '📧', event: '📅' };
 const TYPES = ['text', 'number', 'date', 'link', 'photo'];
@@ -2523,10 +2523,13 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const find = h('input', { type: 'search', class: 'binder-sheet-find', placeholder: w('binders-find'), 'aria-label': w('binders-find'), autocomplete: 'off', spellcheck: 'false' });
             find.addEventListener('input', () => { ui.sheetQ = find.value; sheetFill(); });
             const body = h('div', { class: 'binder-sheet-body' });
+            /* What a search found, said (politely) to a screen reader; « Close » at the foot, under the thumb (20-12). */
+            const found = h('p', { class: 'binder-sr', 'aria-live': 'polite' });
+            const cardsWord = (n) => (Number(n) === 1 ? w('cards-1') : w('cards-n').replace('{n}', String(n ?? 0)));
             const panel = h('div', { class: 'binder-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
                 h('div', { class: 'binder-sheet-grab', 'aria-hidden': 'true' }),
-                h('div', { class: 'binder-sheet-head' }, title, h('button', { type: 'button', class: 'binder-sheet-close', 'data-act': 'close-binders', onclick: closeSheet }, w('close'))),
-                find, body);
+                h('div', { class: 'binder-sheet-head' }, title), found,
+                find, body, h('div', { class: 'binder-sheet-foot' }, h('button', { type: 'button', class: 'binder-sheet-close', 'data-act': 'close-binders', onclick: closeSheet }, w('close'))));
             /* The focus kept inside; Escape closes it here, and goes no further (the page's own Escape stays out). */
             panel.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeSheet(); return; }
@@ -2544,7 +2547,10 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 title.textContent = w('binders-n').replace('{n}', ui.lists.length);
                 find.hidden = !c.search;
                 const item = (l) => h('button', { type: 'button', class: 'binder-sheet-item', 'data-list': l.id, 'aria-current': l.id === ui.at ? 'true' : null, onclick: () => pick(l.id) },
-                    mark(), h('span', { class: 'binder-sheet-name' }, l.title), h('small', {}, String(l.count ?? '')));
+                    mark(), h('span', { class: 'binder-sheet-name' }, l.title), l.id === ui.at ? h('span', { class: 'binder-sheet-check', 'aria-hidden': 'true' }, '✓') : null,
+                    h('small', { 'aria-hidden': 'true' }, String(l.count ?? '')), h('span', { class: 'binder-sr' }, cardsWord(l.count)));
+                const q = (ui.sheetQ ?? '').trim();
+                found.textContent = q ? (c.all.length === 1 ? w('binders-found-1') : c.all.length ? w('binders-found').replace('{n}', c.all.length) : w('binders-none')) : '';
                 const sec = (t) => h('div', { class: 'binder-sheet-sec' }, t);
                 body.replaceChildren(...(c.recent.length ? [sec(w('binders-recent')), ...c.recent.map(item), sec(w('binders-all'))] : []),
                     ...(c.all.length ? c.all.map(item) : [h('p', { class: 'binder-dim binder-sheet-none' }, w('binders-none'))]));
@@ -2557,7 +2563,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             return;
         }
         sheetFill();
-    }
+    } // end of the sheet
 
     /* WHERE IT IS, said to the page when a person went elsewhere (a card, a binder, its
      * settings), and only then: the page keeps it (its Back, its address). Going to a card

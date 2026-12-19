@@ -83,6 +83,9 @@
 .binder-sheet-item[aria-current="true"] { font-weight: 700; }
 .binder-sheet-item[aria-current="true"] .binder-mark { color: var(--binder-action); opacity: 1; }
 .binder-sheet-none { padding: 1rem .3rem; }
+.binder-sheet-check { color: var(--binder-action); font-weight: 700; }
+.binder-sheet-foot { position: sticky; bottom: 0; flex: none; padding-top: .6rem; background: var(--binder-bg); }
+.binder .binder-sheet-foot .binder-sheet-close { width: 100%; min-height: 48px; font-weight: 600; }
 
 .binder-bar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .binder-bar h2 { flex: 1; min-width: 8em; }
