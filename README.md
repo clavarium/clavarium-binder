@@ -19,6 +19,14 @@ owners, a due date (with an optional lead reminder a few days before it), and it
 
 Each verb says how it is used: `binder add --help`.
 
+A People list keeps a family and its relations: `binder link Family "Henri" parent "Paul"`
+(Henri is Paul's parent), `partner` (`--detail married --from 1948`), `other --label friend`;
+cards by number or by name, kept by number. Children and brothers and sisters are read from the
+parents. `binder date Family Paul 1950 "Baptism"` adds a key date; days may be a year or
+approximate (`about 1850`, `before 1900`). Its Relations view draws the family tree, or one person's
+circle of links. The data follows GEDCOM's ideas (a person, a family; birth, death, marriage) so an
+export can come later.
+
 A card born of a mail, a file or an event carries it: attached when the card is
 made (`--attach REF`, again for each: a mail's Tether ref `mail:...`, `event:ID`,
 a file path), or with `binder attach`. An agent's card added with nothing

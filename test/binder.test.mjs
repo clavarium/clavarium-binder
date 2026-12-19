@@ -767,7 +767,8 @@ test('an agent reshapes a list (fields, view, type) only when a person turns age
     /* Off by default: the agent is refused. */
     assert.throws(() => s.retype(l.id, { template: 'priorities' }, BOT), /not allowed an agent to change a list type/);
     assert.throws(() => s.editList(l.id, { fields: [{ name: 'Note', type: 'number' }] }, BOT), /not allowed an agent to change the fields or the view/);
-    assert.throws(() => s.editList(l.id, { view: 'cards' }, BOT), /not allowed an agent to change the fields or the view/);
+    /* The view it opens in is not its shape (18-12: binder view LIST tree): an agent that may write sets it. */
+    assert.equal(s.editList(l.id, { view: 'cards' }, BOT).view, 'cards');
     /* A person turns it on. */
     s.editSettings({ agentFields: true }, ME);
     assert.equal(s.settings(BOT).agentFields, true);
@@ -1604,4 +1605,208 @@ test('a matrix card not placed or carried by nobody: said in the command\'s word
     const viaCli = k.act(...read(['add', prio.id, 'Par la commande']), BOT);
     assert.match(viaCli.text, new RegExp(`Nobody carries it: binder edit ${viaCli.data.id} --owner`));
     assert.match(k.act(...read(['edit', id, '--title', 'X']), BOT).text, new RegExp(`Nobody carries it: binder edit ${id} --owner`));
+});
+
+/* ---- FAMILY AND RELATIONS (18-12) ---- */
+const family = (k) => {
+    const l = k.act('create-list', { template: 'people', title: 'Family' }, ME).data;
+    const add = (title, fields = {}) => k.act('add', { list: l.id, title, fields }, ME).data.id;
+    return { l, add, link: (args) => k.act('link', { list: l.id, ...args }, ME) };
+};
+test('family: links by number or name, kept by number; a name for several or none is refused with what to do', () => {
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const henri = add('Henri Berthier', { born: '1921' }); const lucie = add('Lucie Vasseur'); const paul = add('Paul Berthier', { born: '1950' });
+    assert.equal(link({ from: 'Henri', kind: 'father', to: 'paul' }).text, `Linked: #${henri} Henri Berthier is a parent of #${paul} Paul Berthier.`);
+    assert.ok(link({ from: `#${lucie}`, kind: 'mère', to: paul, detail: 'adoptive' }).ok);
+    assert.deepEqual(k.store.record(paul, ME).record.fields.parents, [{ id: henri }, { id: lucie, detail: 'adoptive' }], 'kept by number, never by name');
+    k.act('edit', { id: henri, title: 'Henri-Louis Berthier' }, ME);
+    assert.equal(k.store.record(paul, ME).kin.parents[0].title, 'Henri-Louis Berthier', 'a card renamed keeps its links');
+    add('Paul Berthier', { born: '1975' });
+    const two = link({ from: 'Paul Berthier', kind: 'partner', to: 'Lucie' });
+    assert.equal(two.ok, false);
+    assert.match(two.text, new RegExp(`several cards in Family: #${paul} Paul Berthier \\(born 1950\\); #\\d+ Paul Berthier \\(born 1975\\) -- ask the person which one`));
+    const none = link({ from: 'Zoé', kind: 'parent', to: paul });
+    assert.match(none.text, /no card "Zoé" in Family: add it first \(binder add family "Zoé"\)/);
+    assert.match(link({ from: paul, kind: 'parent', to: henri }).text, /cannot be a parent .* already below it/, 'no one their own ancestor');
+    assert.match(link({ from: paul, kind: 'cousin', to: henri }).text, /parent, child, partner, other/);
+    assert.match(link({ from: paul, kind: 'parent', to: paul }).text, /not linked to itself/);
+});
+test('family: a partner link is kept on both cards, with its kind and dates; children and siblings are read, never kept', () => {
+    const k = keeper(tmp());
+    const { add, link } = family(k);
+    const a = add('Henri'); const b = add('Lucie'); const c = add('Paul'); const d = add('Claire');
+    assert.match(link({ from: a, kind: 'wife', to: b, detail: 'mariés', since: '1948-06-02', until: '1998' }).text, /are partners \(married, from 1948-06-02, to 1998\)/);
+    assert.deepEqual(k.store.record(b, ME).record.fields.partners, [{ id: a, detail: 'married', from: '1948-06-02', to: '1998' }], 'the other side alike');
+    for (const ch of [c, d]) { link({ from: a, kind: 'parent', to: ch }); link({ from: ch, kind: 'child', to: b }); }
+    const kin = k.store.record(a, ME).kin;
+    assert.deepEqual(kin.children.map((x) => x.id), [c, d]);
+    assert.deepEqual(k.store.record(c, ME).kin.siblings.map((x) => x.id), [d]);
+    assert.equal(k.store.record(c, ME).record.fields.children, undefined, 'children are not kept');
+    assert.match(link({ from: a, kind: 'parent', to: c, since: '1950' }).text, /dates go on a partner link/);
+    assert.match(link({ from: a, kind: 'partner', to: b, detail: 'adoptive' }).text, /married, civil, partner/);
+    /* Unlinked: both ways. Deleted: its links go too. */
+    assert.ok(k.act('unlink', { list: 'family', from: b, to: a }, ME).ok);
+    assert.equal(k.store.record(a, ME).record.fields.partners, undefined);
+    assert.match(k.act('unlink', { list: 'family', from: b, to: a }, ME).text, /are not linked/);
+    k.act('delete', { id: a }, ME);
+    assert.deepEqual(k.store.record(c, ME).record.fields.parents, [{ id: b }]);
+});
+test('family: free links with a label, read from both cards (godparent, godchild); key dates, approximate days', () => {
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const a = add('Claire'); const b = add('Léo'); const c = add('Marc');
+    assert.match(link({ from: a, kind: 'other', to: b, label: 'godparent', back: 'godchild' }).text, /is godparent of #\d+ Léo; Léo's side reads godchild/);
+    link({ from: c, kind: 'other', to: b, label: 'friend' });
+    assert.match(link({ from: c, kind: 'other', to: a }).text, /--label/);
+    assert.deepEqual(k.store.record(b, ME).kin.linkedFrom.map((x) => [x.title, x.label]), [['Claire', 'godparent'], ['Marc', 'friend']]);
+    assert.deepEqual(k.store.record(a, ME).kin.links.map((x) => [x.title, x.label]), [['Léo', 'godchild']]);
+    assert.ok(k.act('edit', { id: a, fields: { born: 'vers 1850', died: 'avant 1920' } }, ME).ok);
+    assert.deepEqual([k.store.record(a, ME).record.fields.born, k.store.record(a, ME).record.fields.died], ['about 1850', 'before 1920']);
+    assert.match(k.act('edit', { id: a, fields: { born: 'long ago' } }, ME).text, /about 1850/);
+    assert.ok(k.act('date', { list: l.id, card: 'Claire', day: '1870-05-02', label: 'Baptism' }, ME).ok);
+    assert.equal(k.act('date', { list: l.id, card: a, day: 'c. 1890', label: 'Moved to Lyon' }, ME).text, `#${a} Claire: 1870-05-02 Baptism; about 1890 Moved to Lyon.`);
+    assert.ok(k.act('date', { list: l.id, card: a, day: '1870-05-02', remove: true }, ME).ok);
+    assert.deepEqual(k.store.record(a, ME).record.fields.dates, [{ day: 'about 1890', label: 'Moved to Lyon' }]);
+    const got = k.act('get', { id: a }, ME).text;
+    assert.match(got, /Dates clés|Key dates: about 1890 Moved to Lyon/);
+    assert.match(got, /Family:\n {2}linked: godchild #\d+ Léo/);
+});
+test('family: a People list made before links works as it was, and takes them; other lists stay as they were', () => {
+    const k = keeper(tmp());
+    const old = k.act('create-list', { template: 'people', title: 'Old people' }, ME).data;
+    /* As a People list was made before 18-12: photo, born, place. */
+    k.store.editList(old.id, { fields: [{ id: 'photo', name: 'Photo', type: 'photo' }, { id: 'born', name: 'Born', type: 'date' }, { id: 'place', name: 'Place', type: 'text' }] }, ME);
+    const a = k.act('add', { list: old.id, title: 'Ann', fields: { born: '1931-04-12', place: 'Lyon' } }, ME).data.id;
+    const b = k.act('add', { list: old.id, title: 'Bob' }, ME).data.id;
+    assert.deepEqual(k.store.record(a, ME).record.fields, { born: '1931-04-12', place: 'Lyon' }, 'a card without links: as it was');
+    k.store.grant(old.id, BOT.id, 'write', ME);
+    assert.ok(k.act('link', { list: old.id, from: a, kind: 'parent', to: b }, BOT).ok, 'an agent links on a list it may write');
+    assert.deepEqual(k.store.lists(ME).find((x) => x.id === old.id).fields.map((f) => f.id), ['photo', 'born', 'place', 'parents'], 'only the field it needed, added');
+    /* Other lists: no relation field, no link, no tree. */
+    const dev = k.act('create-list', { template: 'development' }, ME).data;
+    const x = k.act('add', { list: dev.id, title: 'x' }, ME).data.id; const y = k.act('add', { list: dev.id, title: 'y' }, ME).data.id;
+    assert.match(k.act('link', { list: dev.id, from: x, kind: 'parent', to: y }, ME).text, /has no field for this/);
+    assert.match(k.act('field', { list: dev.id, add: { name: 'Kin', type: 'relation' } }, ME).text, /for a People list/);
+    assert.match(k.act('edit-list', { list: dev.id, view: 'tree' }, ME).text, /People list's view/);
+    /* Retyped to People: every card and field kept, and links taken. */
+    const simple = k.act('create-list', { template: 'simple', title: 'Friends' }, ME).data;
+    k.act('field', { list: simple.id, add: { name: 'Phone', type: 'text' } }, ME);
+    const s1 = k.act('add', { list: simple.id, title: 'Sam', fields: { Phone: '0102' }, description: 'met in 2001' }, ME).data.id;
+    const s2 = k.act('add', { list: simple.id, title: 'Alex' }, ME).data.id;
+    assert.ok(k.act('retype', { list: simple.id, template: 'people' }, ME).ok);
+    assert.ok(k.act('link', { list: simple.id, from: s1, kind: 'other', to: s2, label: 'friend' }, ME).ok);
+    assert.ok(k.act('date', { list: simple.id, card: s1, day: '2001', label: 'Met' }, ME).ok);
+    const r = k.store.record(s1, ME).record;
+    assert.equal(r.description, 'met in 2001'); assert.equal(r.fields.phone, '0102');
+    assert.deepEqual(r.fields.links, [{ id: s2, label: 'friend' }]);
+    assert.ok(k.act('retype', { list: simple.id, template: 'people' }, ME).ok, 'retyped again: nothing lost');
+    assert.deepEqual(k.store.record(s1, ME).record.fields.links, [{ id: s2, label: 'friend' }]);
+});
+test('family: the commands and the MCP tools say it in words (link, unlink, date, view)', () => {
+    assert.deepEqual(read(['link', 'Family', 'Henri', 'parent', 'Paul', 'Berthier', '--detail', 'adoptive']), ['link', { list: 'Family', from: 'Henri', kind: 'parent', to: 'Paul Berthier', detail: 'adoptive', since: undefined, until: undefined, label: undefined, back: undefined }]);
+    assert.equal(read(['link', 'Family', 'A', 'partner', 'B', '--from', '1985-06-01'])[1].since, '1985-06-01');
+    assert.deepEqual(read(['unlink', 'Family', 'A', 'B']), ['unlink', { list: 'Family', from: 'A', to: 'B' }]);
+    assert.deepEqual(read(['date', 'Family', 'A', '1956', 'Baptism']), ['date', { list: 'Family', card: 'A', day: '1956', label: 'Baptism', remove: false }]);
+    assert.ok(read(['date', 'Family', 'A', '1956']).refused);
+    assert.deepEqual(read(['view', 'Family', 'tree']), ['edit-list', { list: 'Family', view: 'tree' }]);
+    for (const v of ['link', 'unlink', 'date', 'view']) { assert.ok(TOOLS.some((t) => t.name === v), v); assert.match(HELP, new RegExp(`binder ${v} `)); }
+    assert.deepEqual(asked('link', { list: 'f', from: '1', kind: 'partner', to: '2', from_day: '1985' })[1].since, '1985');
+    const k = keeper(tmp());
+    const { l } = family(k);
+    k.store.grant(l.id, BOT.id, 'write', ME);
+    assert.equal(k.act(...read(['view', l.id, 'tree']), BOT).text, 'Family now opens in its tree view.', 'an agent sets the view, not the shape');
+    assert.match(k.act('edit-list', { list: l.id, fields: [] }, BOT).text, /has not allowed an agent to change the fields/);
+    assert.match(k.act('show', { list: l.id }, ME).text, /binder link LIST A KIND B -- A is B's KIND/);
+});
+test('the family tree: generations down, couples side by side, children under them in birth order; the rest not placed', async () => {
+    const { treeLayout, circleLayout, lifeOf, yearOf, TREE } = await import('../ui/binder-ui.js');
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const a = add('Henri', { born: '1921', died: '1998' }); const b = add('Lucie', { born: 'about 1925' });
+    const c = add('Paul', { born: '1952' }); const d = add('Claire', { born: '1950' }); const e = add('Anne', { born: '1953' }); const f = add('Léo', { born: '1982' });
+    const lone = add('Rose');
+    link({ from: a, kind: 'partner', to: b, detail: 'married', since: '1948' });
+    for (const ch of [c, d]) { link({ from: a, kind: 'parent', to: ch }); link({ from: b, kind: 'parent', to: ch }); }
+    link({ from: c, kind: 'partner', to: e }); link({ from: c, kind: 'parent', to: f }); link({ from: e, kind: 'parent', to: f, detail: 'step' });
+    link({ from: lone, kind: 'other', to: f, label: 'friend' });
+    const t = treeLayout(k.store.list(l.id, ME).list, k.store.list(l.id, ME).records);
+    const at = Object.fromEntries(t.people.map((p) => [p.id, p]));
+    assert.deepEqual([a, b, c, d, e, f].map((id) => at[id].g), [0, 0, 1, 1, 1, 2], 'parents up, children down, a partner on their row');
+    assert.deepEqual(t.unplaced.map((r) => r.id), [lone], 'a friend only is not in the tree');
+    assert.ok(at[d].x < at[c].x, 'brothers and sisters in birth order');
+    assert.equal(Math.abs(at[c].x - at[e].x), TREE.CW + TREE.CG, 'a couple side by side');
+    assert.ok(t.couples.every((x) => x.adjacent));
+    assert.deepEqual(t.families.find((x) => x.parents.includes(c)).children, [{ id: f, detail: 'step' }]);
+    assert.equal(lifeOf(at[a].r), '° 1921 – † 1998'); assert.equal(lifeOf(at[c].r), '° 1952'); assert.equal(lifeOf({ fields: {} }), '° ?');
+    assert.equal(yearOf('about 1925', { 'about-short': 'v.' }), 'v. 1925');
+    const cir = circleLayout(k.store.list(l.id, ME).list, k.store.list(l.id, ME).records, c);
+    assert.deepEqual(cir.groups.map((g) => [g.group, g.count]), [['parents', 2], ['partners', 1], ['children', 1], ['siblings', 1]]);
+    assert.deepEqual(circleLayout(k.store.list(l.id, ME).list, k.store.list(l.id, ME).records, f, { hide: new Set(['label:friend']) }).groups.find((g) => g.group === 'label:friend'), { group: 'label:friend', count: 1, hidden: true });
+    /* Two hundred: no two cards on one another. */
+    const k2 = keeper(tmp()); const big = family(k2);
+    let prev = [big.add('A0'), big.add('B0')]; big.link({ from: prev[0], kind: 'partner', to: prev[1] });
+    for (let i = 0; i < 66; i++) { const ch = big.add(`C${i}`, { born: String(1900 + i) }); big.link({ from: prev[0], kind: 'parent', to: ch }); big.link({ from: prev[1], kind: 'parent', to: ch });
+        const p = big.add(`P${i}`); big.link({ from: ch, kind: 'partner', to: p }); const g = big.add(`G${i}`); big.link({ from: ch, kind: 'parent', to: g }); if (i % 11 === 10) prev = [ch, p]; }
+    const T = treeLayout(big.l, k2.store.list(big.l.id, ME).records);
+    assert.equal(T.people.length, 200);
+    const rows = {}; for (const p of T.people) (rows[p.g] ??= []).push(p.x);
+    for (const xs of Object.values(rows)) { xs.sort((x, y) => x - y); for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= TREE.CW, 'no overlap'); }
+    assert.ok(T.people.every((p) => p.x >= 0 && p.x + TREE.CW <= T.width), 'all on the canvas');
+});
+test('the Relations view: offered on a People list alone; the tree drawn, a card opens on a tap, the list kept for a screen reader; a card\'s family rows', async () => {
+    class Node { constructor() { this.childNodes = []; } append(...k) { for (const c of k) { c.parent = this; this.childNodes.push(c); } }
+        replaceChildren(...k) { this.childNodes = []; this.append(...k); } remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this); }
+        get textContent() { return this.childNodes.map((c) => c.textContent).join(''); } set textContent(t) { this.childNodes = [new Text(String(t))]; } }
+    class Text extends Node { constructor(t) { super(); this.data = t; } get textContent() { return this.data; } }
+    class El extends Node { constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.on = {}; this.style = { props: {}, setProperty(k, v) { this.props[k] = String(v); } }; }
+        setAttribute(k, v) { this.attrs[k] = String(v); } set className(v) { this.attrs.class = String(v); } get className() { return this.attrs.class ?? ''; }
+        addEventListener(k, f) { this.on[k] = f; } focus() {} querySelector() { return null; } hasAttribute(k) { return k in this.attrs; } toggleAttribute(k, on) { if (on) this.attrs[k] = ''; else delete this.attrs[k]; } }
+    const all = (n, f, out = []) => { if (n instanceof El && f(n)) out.push(n); for (const c of n.childNodes ?? []) all(c, f, out); return out; };
+    const names = ['document', 'Node', 'window', 'requestAnimationFrame'];
+    const was = Object.fromEntries(names.map((n) => [n, globalThis[n]]));
+    Object.assign(globalThis, { Node, window: {}, requestAnimationFrame: () => 0,
+        document: { createElement: (t) => new El(t), createTextNode: (t) => new Text(t), addEventListener() {}, removeEventListener() {} } });
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    try {
+        const k = keeper(tmp());
+        const { l, add, link } = family(k);
+        const a = add('Henri', { born: '1921' }); const b = add('Lucie'); const c = add('Paul'); add('Rose');
+        link({ from: a, kind: 'partner', to: b, detail: 'married' }); link({ from: a, kind: 'parent', to: c }); link({ from: b, kind: 'parent', to: c });
+        k.act('create-list', { template: 'development' }, ME);
+        const root = new El('div');
+        const b2 = mount(root, { call: async (op, args) => k.act(op, args, ME), lang: 'en', place: { list: l.id } });
+        await settle();
+        const tab = all(root, (e) => e.attrs['data-view'] === 'tree')[0];
+        assert.ok(tab, 'a People list offers its relations'); assert.equal(tab.textContent, 'relations');
+        tab.on.click(); await settle();
+        const cards = all(root, (e) => (e.attrs.class ?? '').startsWith('binder-tcard') && e.attrs['data-record']);
+        assert.deepEqual(cards.map((e) => e.attrs['data-record']).sort(), [a, b, c].sort());
+        assert.ok(cards.find((e) => e.attrs['data-record'] === a).textContent.includes('° 1921'));
+        assert.ok(all(root, (e) => (e.attrs.class ?? '') === 'binder-tree-outline').length, 'the tree as a list');
+        assert.ok(all(root, (e) => (e.attrs.class ?? '').includes('binder-unplaced-chip')).some((e) => e.textContent === 'Rose'), 'not placed yet: Rose');
+        assert.ok(all(root, (e) => e.attrs['data-mode'] === 'circle').length, 'the circle, a toggle away');
+        /* A card's family: rows, a way to choose a person. */
+        await b2.open(c); await settle();
+        assert.ok(all(root, (e) => e.attrs['data-kin'] === 'parents')[0].textContent.includes('Henri'));
+        assert.ok(all(root, (e) => e.attrs['data-act'] === 'pick-partners').length, '+ Choose a person');
+        /* × takes a link away, and "Undo" gives it back as it was. */
+        const off = all(root, (e) => e.attrs.class === 'binder-kin-off' && (e.attrs['aria-label'] ?? '').includes('Henri'))[0];
+        assert.ok(off, 'a named × for Henri'); off.on.click(); await settle();
+        assert.equal(k.act('get', { list: l.id, id: c }, ME).data.kin.parents.some((e) => e.id === a), false, 'unlinked');
+        const undo = all(root, (e) => e.attrs['data-act'] === 'undo-unlink')[0];
+        assert.ok(undo, 'an Undo after the ×'); undo.on.click(); await settle();
+        assert.ok(k.act('get', { list: l.id, id: c }, ME).data.kin.parents.some((e) => e.id === a), 'linked again');
+        /* A year alone stays a year: no day made up. */
+        await b2.open(a); await settle();
+        const head = all(root, (e) => (e.attrs.class ?? '').includes('binder-facts'))[0]?.textContent ?? root.textContent;
+        assert.ok(head.includes('1921') && !/January|1 jan/i.test(head), head.slice(0, 200));
+        b2.destroy();
+        /* Another list: no relations. */
+        const root2 = new El('div');
+        const b3 = mount(root2, { call: async (op, args) => k.act(op, args, ME), lang: 'en', place: { list: 'development' } });
+        await settle();
+        assert.equal(all(root2, (e) => e.attrs['data-view'] === 'tree').length, 0, 'other lists: as they were');
+        b3.destroy();
+    } finally { Object.assign(globalThis, was); }
 });

@@ -24,7 +24,8 @@
  * Built element by element: nothing a record holds is ever read as HTML.
  */
 
-export const KEYS = Object.freeze(['lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
+export const KEYS = Object.freeze(['lines', 'centred-on', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'generation', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
+    'lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
     'state', 'owners', 'due', 'notes', 'add-note', 'discuss', 'comment', 'suggested', 'archive-it', 'done-archive', 'drop-archive', 'attached', 'attach', 'history', 'archive', 'restore', 'delete', 'delete-sure', 'approved', 'settings',
     'states', 'fields', 'access', 'read', 'write', 'none', 'save', 'empty', 'archived', 'show-archived', 'gate', 'done', 'add-state', 'add-field',
     'kind-message', 'kind-file', 'kind-asset', 'kind-branch', 'kind-commit', 'kind-link', 'kind-record', 'kind-mail', 'kind-event', 'what', 'name', 'type', 'saved', 'edited', 'by', 'mine', 'all',
@@ -76,12 +77,15 @@ export function facts(l, r, lang = 'en') {
     const named = (name, text) => `${name}${String(lang).startsWith('fr') ? '\u202f: ' : ': '}${text}`;
     for (const f of l.fields ?? []) {
         const v = r.fields?.[f.id];
-        if (v === undefined || v === null || v === '' || f.type === 'photo') continue;
+        if (v === undefined || v === null || v === '' || f.type === 'photo' || f.type === 'relation' || f.type === 'dates' || typeof v === 'object') continue;
         let text = String(v);
         if (f.type === 'date') {
-            const t = Date.parse(`${text.slice(0, 10)}T00:00:00`);
-            if (Number.isFinite(t)) { try { text = new Date(t).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } }
-            text = named(f.name, text);
+            /* A whole day said in words; a year, a month or an approximate day as given, never a day made up (18-12). */
+            const m = /^(?:(about|before|after) )?(.*)$/.exec(text);
+            let d = m[2];
+            if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { const t = Date.parse(`${d}T00:00:00`); if (Number.isFinite(t)) { try { d = new Date(t).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } } }
+            const near = String(lang).startsWith('fr') ? { about: 'vers', before: 'avant', after: 'après' } : { about: 'about', before: 'before', after: 'after' };
+            text = named(f.name, m[1] ? `${near[m[1]]} ${d}` : d);
         } else if (f.type === 'number') {
             try { text = named(f.name, Number(v).toLocaleString(lang)); } catch { text = named(f.name, text); }
         } else if (f.type === 'link') {
@@ -411,6 +415,170 @@ export function rich(text, tick = null) {
         : h('p', {}, b.lines.flatMap((l, i) => (i ? [h('br'), ...parts(l)] : parts(l)))))));
 }
 
+
+/* RELATIONS (18-12): the links between the cards of one list -- parents, partners, free links with a
+ * label (friend, godparent) -- read from relation fields, by card number. Two layouts draw them:
+ * "family", the generational tree (ancestors up, a couple side by side joined by a line, children
+ * hanging from it), and "circle", one person in the middle with their links around. */
+export const TREE = Object.freeze({ CW: 156, CH: 84, CG: 46, UG: 26, RG: 100, PAD: 24, TOP: 34, GUTTER: 120 });
+const relIds = (r, fid, has) => (Array.isArray(r?.fields?.[fid]) ? r.fields[fid].filter((e) => e && has(e.id)) : []);
+/* Whether a list shows relations: a People list (18-12: the engine is generic, People alone uses it for now). */
+export const canTree = (l) => l?.template === 'people';
+/* Everything known of the links between `records`: by id, its parents, partners, children, other links. */
+export function kinship(l, records) {
+    const P = new Map(records.filter((r) => !r.archived).map((r) => [r.id, r]));
+    const has = (id) => P.has(id);
+    const others = (l?.fields ?? []).filter((f) => f.type === 'relation' && f.id !== 'parents' && f.id !== 'partners').map((f) => f.id);
+    const k = new Map([...P.keys()].map((id) => [id, { parents: [], partners: [], children: [], links: [] }]));
+    for (const [id, r] of P) {
+        for (const e of relIds(r, 'parents', has)) { if (e.id === id || k.get(id).parents.some((x) => x.id === e.id)) continue; k.get(id).parents.push(e); k.get(e.id).children.push({ id, ...(e.detail ? { detail: e.detail } : {}) }); }
+        for (const e of relIds(r, 'partners', has)) {
+            if (e.id === id) continue;
+            if (!k.get(id).partners.some((x) => x.id === e.id)) k.get(id).partners.push(e);
+            if (!k.get(e.id).partners.some((x) => x.id === id)) k.get(e.id).partners.push({ ...e, id });
+        }
+        for (const fid of others) for (const e of relIds(r, fid, has)) {
+            if (e.id === id) continue;
+            k.get(id).links.push({ id: e.id, label: e.back ?? e.label ?? '' });
+            k.get(e.id).links.push({ id, label: e.label ?? '' });
+        }
+    }
+    for (const [id, v] of k) v.siblings = v.parents.length ? [...new Set(v.parents.flatMap((p) => k.get(p.id).children.map((c) => c.id)))].filter((x) => x !== id) : [];
+    return { P, k };
+}
+/* A year as a tree says it: 1921, c. 1850, bef. 1900 (the words given by the page); a whole date stays whole elsewhere. */
+export function yearOf(v, words = {}) {
+    const m = /^(?:(about|before|after) )?(\d{4})/.exec(String(v ?? ''));
+    if (!m) return null;
+    return m[1] ? `${words[`${m[1]}-short`] ?? m[1]} ${m[2]}` : m[2];
+}
+/* Birth and death, as genealogy writes them: "° 1921 – † 1998"; an unknown birth is "?", never a blank. */
+export function lifeOf(r, words = {}) {
+    const b = yearOf(r.fields?.born, words); const d = yearOf(r.fields?.died, words);
+    return `° ${b ?? '?'}${d || r.fields?.died ? ` – † ${d ?? '?'}` : ''}`;
+}
+/* THE FAMILY LAYOUT: a generation per row (a child one row below its parents, partners on one row),
+   couples side by side, children under their parents in birth order. Positions in pixels, top left. */
+export function treeLayout(l, records) {
+    const { CW, CH, CG, UG, RG, PAD, TOP } = TREE;
+    const { P, k } = kinship(l, records);
+    const linked = [...P.keys()].filter((id) => { const v = k.get(id); return v.parents.length || v.partners.length || v.children.length; });
+    const unplaced = [...P.keys()].filter((id) => !linked.includes(id)).map((id) => P.get(id));
+    const gen = new Map(linked.map((id) => [id, 0]));
+    for (let it = 0, changed = true; changed && it < 4 * linked.length + 8; it++) {
+        changed = false;
+        const up = (id, g) => { if (gen.get(id) < g) { gen.set(id, g); changed = true; } };
+        for (const id of linked) for (const p of k.get(id).parents) up(id, gen.get(p.id) + 1);
+        for (const id of linked) for (const q of k.get(id).partners) { const g = Math.max(gen.get(id), gen.get(q.id)); up(id, g); up(q.id, g); }
+        for (const id of linked) { const v = k.get(id); if (!v.parents.length && v.children.length) up(id, Math.min(...v.children.map((c) => gen.get(c.id))) - 1); }
+    }
+    const born = (id) => { const y = /(\d{4})/.exec(String(P.get(id).fields?.born ?? '')); return y ? Number(y[1]) : 1e4 + Number(id); };
+    const rows = [];
+    for (const id of linked) (rows[gen.get(id)] ??= []).push(id);
+    /* DESCENDANTS UNDER THEIR PARENTS: a unit is a person and the partners beside them (the one with most partners
+       in the middle); its children's blocks side by side under it, in birth order, the unit centred over them.
+       Blocks never share a column: no two cards meet, no line crosses another family's (a couple of two families
+       already in the tree stands under one of them, the other's line reaching it). */
+    const placed = new Set(); const unitOf = new Map();
+    const kidsOf = (ids) => [...new Set(ids.flatMap((x) => k.get(x).children.map((c) => c.id)))];
+    const build = (id) => {
+        placed.add(id);
+        const mates = k.get(id).partners.map((q) => q.id).filter((q) => !placed.has(q) && gen.get(q) === gen.get(id));
+        for (const q of mates) placed.add(q);
+        const left = []; const right = [];
+        mates.forEach((q, i) => (i % 2 ? left : right).push(q));
+        const ids = [...left.reverse(), id, ...right];
+        const u = { ids, kids: [] };
+        for (const x of ids) unitOf.set(x, u);
+        const side = (c) => { const ps = k.get(c).parents.map((p) => p.id); const i = ids.findIndex((x) => x !== id && ps.includes(x)); return i < 0 ? ids.indexOf(id) : i; };
+        for (const c of kidsOf(ids).sort((a, b) => side(a) - side(b) || born(a) - born(b))) if (!placed.has(c)) u.kids.push(build(c));
+        return u;
+    };
+    const order = [...linked].sort((a, b) => gen.get(a) - gen.get(b) || born(a) - born(b));
+    const roots = [];
+    for (const id of order) if (!placed.has(id) && !k.get(id).parents.length && !k.get(id).partners.some((q) => k.get(q.id).parents.length)) roots.push(build(id));
+    for (const id of order) if (!placed.has(id)) roots.push(build(id));
+    const unitW = (u) => u.ids.length * CW + (u.ids.length - 1) * CG;
+    const blockW = new Map();
+    const kidsW = (u) => u.kids.reduce((sum, c) => sum + blockW.get(c), 0) + Math.max(0, u.kids.length - 1) * UG;
+    const measure = (u) => { for (const c of u.kids) measure(c); const wv = Math.max(unitW(u), kidsW(u)); blockW.set(u, wv); return wv; };
+    const cx = new Map();
+    const put = (u, x0) => {
+        const wv = blockW.get(u); let x = x0 + (wv - kidsW(u)) / 2;
+        for (const c of u.kids) { put(c, x); x += blockW.get(c) + UG; }
+        const ux = x0 + (wv - unitW(u)) / 2;
+        u.ids.forEach((id, i) => cx.set(id, ux + i * (CW + CG) + CW / 2));
+    };
+    let x0 = PAD + TREE.GUTTER;
+    for (const u of roots) { measure(u); put(u, x0); x0 += blockW.get(u) + 2 * UG; }
+    const rowY = (g) => TOP + g * (CH + RG);
+    const people = linked.map((id) => ({ id, r: P.get(id), g: gen.get(id), x: cx.get(id) - CW / 2, y: rowY(gen.get(id)) }));
+    const at = new Map(people.map((p) => [p.id, p]));
+    const couples = []; const pairSeen = new Set();
+    for (const id of linked) for (const q of k.get(id).partners) {
+        const key2 = [id, q.id].sort().join('|'); if (pairSeen.has(key2) || !at.has(q.id)) continue; pairSeen.add(key2);
+        const [a, b] = at.get(id).x < at.get(q.id).x ? [id, q.id] : [q.id, id];
+        const u = unitOf.get(id);
+        couples.push({ a, b, adjacent: u === unitOf.get(q.id) && Math.abs(u.ids.indexOf(id) - u.ids.indexOf(q.id)) === 1, link: q });
+    }
+    const fam = new Map();
+    for (const id of linked) { const ps = k.get(id).parents.map((p) => p.id).sort(); if (!ps.length) continue; const key2 = ps.join('|');
+        if (!fam.has(key2)) fam.set(key2, { parents: ps, children: [] });
+        fam.get(key2).children.push({ id, detail: k.get(id).parents.find((p) => p.detail)?.detail ?? null }); }
+    const families = [...fam.values()].map((f) => ({ ...f, children: f.children.sort((a, b) => at.get(a.id).x - at.get(b.id).x) }));
+    const right = Math.max(PAD, ...people.map((p) => p.x + CW));
+    const gens = Array.from({ length: rows.length }, (_, g) => { const ys = (rows[g] ?? []).map((id) => /(\d{4})/.exec(String(P.get(id).fields?.born ?? ''))?.[1]).filter(Boolean).map(Number);
+        return { g, y: rowY(g), from: ys.length ? Math.min(...ys) : null, to: ys.length ? Math.max(...ys) : null }; });
+    return { people, couples, families, gens, unplaced, width: right + PAD, height: rowY(Math.max(0, rows.length - 1)) + CH + PAD, kin: k };
+}
+/* THE CIRCLE LAYOUT: one person in the middle and their links around, as a chart reads them: parents above,
+   brothers and sisters on the left and partners on the right on their row, children below; other links (friend,
+   godparent...) further down, a group per label. `hide`: the groups not shown. */
+export function circleLayout(l, records, center, { hide = new Set() } = {}) {
+    const { CW, CH, PAD } = TREE;
+    const G = 26; const ROW = CH + 78; const GAP = 46;
+    const { P, k } = kinship(l, records);
+    if (!P.has(center)) return null;
+    const v = k.get(center);
+    const groups = [['parents', v.parents.map((e) => e.id)], ['partners', v.partners.map((e) => e.id)], ['children', v.children.map((e) => e.id)], ['siblings', v.siblings]];
+    const byLabel = new Map();
+    for (const e of v.links) { const lb = e.label || '—'; if (!byLabel.has(lb)) byLabel.set(lb, []); if (!byLabel.get(lb).includes(e.id)) byLabel.get(lb).push(e.id); }
+    for (const [lb, ids] of byLabel) groups.push([`label:${lb}`, ids]);
+    const all = groups.filter(([, ids]) => ids.length);
+    const shown = new Map(all.filter(([g]) => !hide.has(g)));
+    const ids = (g) => shown.get(g) ?? [];
+    const rowW = (n) => n * CW + Math.max(0, n - 1) * G;
+    const out = []; const labels = [];
+    const put = (list, group, x0, y) => list.forEach((id, i) => out.push({ id, r: P.get(id), group, x: x0 + i * (CW + G), y }));
+    /* Rows around 0: the person's middle at x 0. */
+    const yMid = ids('parents').length ? ROW : 0;
+    put(ids('parents'), 'parents', -rowW(ids('parents').length) / 2, 0);
+    if (ids('parents').length) labels.push({ group: 'parents', x: -rowW(ids('parents').length) / 2, y: -12 });
+    const sib = ids('siblings'); const par = ids('partners');
+    put(sib, 'siblings', -CW / 2 - GAP - rowW(sib.length), yMid);
+    if (sib.length) labels.push({ group: 'siblings', x: -CW / 2 - GAP - rowW(sib.length), y: yMid - 12 });
+    put(par, 'partners', CW / 2 + GAP, yMid);
+    if (par.length) labels.push({ group: 'partners', x: CW / 2 + GAP, y: yMid - 12 });
+    let y = yMid + ROW;
+    if (ids('children').length) { put(ids('children'), 'children', -rowW(ids('children').length) / 2, y); labels.push({ group: 'children', x: -rowW(ids('children').length) / 2, y: y - 12 }); y += ROW; }
+    /* The other links, a block per label, side by side, a new row when the row is full. */
+    const others = [...shown].filter(([g]) => g.startsWith('label:'));
+    const span = Math.max(rowW(4), CW + 2 * (GAP + rowW(Math.max(sib.length, par.length))));
+    let x = -span / 2; let first = true;
+    for (const [g, list] of others) {
+        const wv = rowW(list.length);
+        if (!first && x + wv > span / 2) { x = -span / 2; y += ROW; }
+        put(list, g, x, y); labels.push({ group: g, x, y: y - 12 });
+        x += wv + GAP; first = false;
+    }
+    const xs = [...out.map((p) => p.x), -CW / 2, ...labels.map((p) => p.x)]; const minX = Math.min(...xs); const maxX = Math.max(...out.map((p) => p.x + CW), CW / 2);
+    const minY = Math.min(0, ...labels.map((p) => p.y - 14)); const maxY = Math.max(yMid + CH, ...out.map((p) => p.y + CH));
+    const dx = PAD - minX; const dy = PAD + 10 - minY;
+    for (const p of [...out, ...labels]) { p.x += dx; p.y += dy; }
+    return { center: { id: center, r: P.get(center), x: -CW / 2 + dx, y: yMid + dy }, people: out, labels, groups: all.map(([g, list]) => ({ group: g, count: list.length, hidden: hide.has(g) })),
+        width: maxX - minX + 2 * PAD, height: maxY - minY + 2 * PAD + 10 };
+}
+
 export function mount(root, { call, words = {}, lang = 'en', people = () => [], picture = () => null, openAttached = null, place: start = null, onPlace = null, onBack = null, actions = null, discuss = null, endings = null } = {}) {
     const w = (k) => words[k] ?? k;
     /* A state's name as shown: a template's own name in the page's words (a list made in another language keeps its data). */
@@ -587,7 +755,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const chip = (k) => (ui[k] ? h('button', { type: 'button', class: 'binder-chip', 'aria-pressed': 'true', 'data-act': `off-${k}`, onclick: () => flip(k) }, w(k === 'mine' ? 'mine' : 'archived'), h('span', { 'aria-hidden': 'true' }, ' ×')) : null);
         return h('div', { class: 'binder-bar' },
             h('h2', {}, l.title), chip('mine'), chip('archived'),
-            h('div', { class: 'binder-seg', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, w(v)))),
+            h('div', { class: 'binder-seg', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : []), ...(canTree(l) ? ['tree'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, w(v === 'tree' ? 'relations' : v)))),
             l.access === 'write' && !ui.archived ? h('button', { type: 'button', class: 'binder-primary', 'data-act': 'new-item', onclick: () => { ui.mode = 'new-item'; paint(); } }, `+ ${w('new-item')}`) : null,
             h('div', { class: 'binder-pop' }, h('button', { type: 'button', class: 'binder-ghost binder-dots', 'data-act': 'tools', 'aria-haspopup': 'menu', 'aria-expanded': String(ui.open === 'tools'), 'aria-label': w('tools'), title: w('tools'),
                 onclick: () => { ui.open = ui.open === 'tools' ? null : 'tools'; paint(); } }, '…'), menu));
@@ -634,7 +802,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const otherFacts = (l, r) => { const f = facts(l, r, lang).filter((x) => !Object.values(MATRIX_AXES).includes(x.id)); return f.length ? h('span', { class: 'binder-facts' }, f.map((x) => x.text).join(' · ')) : null; };
     const factLine = (l, r, cls = 'binder-facts') => { const f = facts(l, r, lang); return f.length ? h('span', { class: cls }, f.map((x) => x.text).join(' · ')) : null; };
     const leave = () => { ui.open = null; ui.more = false; ui.draft = {}; };
-    const open = (r) => { void soft(ask('get', { id: r.id }).then((d) => { leave(); ui.from = null; ui.record = d; ui.mode = 'record'; paint(); })); };
+    const open = (r) => { if (r) rel.focus = r.id; void soft(ask('get', { id: r.id }).then((d) => { leave(); ui.from = null; ui.record = d; ui.mode = 'record'; paint(); })); };
     /* ITS COURSE, EDITED (#267): a column per date -- the day, a little square where its point is placed,
        its two numbers under it; between two, a dot going there and back at the easing chosen (a click
        changes it); "+" adds a date. One column: its urgency and importance as set, no course. */
@@ -1444,7 +1612,9 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         /* The rest, folded. */
         const field = (f) => {
             const v = r.fields[f.id] ?? '';
-            const input = h('input', { type: f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text', value: String(v), disabled: !can, 'aria-label': f.name, 'data-field': f.id });
+            /* A People list's dates are typed as genealogy knows them (1921, about 1850): a text, not a calendar. */
+            const input = h('input', { type: f.type === 'date' && !canTree(l) ? 'date' : f.type === 'number' ? 'number' : 'text', value: String(v), disabled: !can, 'aria-label': f.name, 'data-field': f.id,
+                ...(f.type === 'date' && canTree(l) ? { placeholder: w('date-hint') } : {}) });
             input.addEventListener('change', () => void soft(ask('edit', { id: r.id, fields: { [f.id]: input.value } })).then(refresh));
             const src = f.type === 'photo' && v ? picture(v) : null;
             return h('label', { class: 'binder-field' }, h('span', {}, f.name), src ? h('img', { src, alt: f.name, class: 'binder-photo' }) : null, input, f.type === 'photo' && v ? star(`field:${f.id}`) : null);
@@ -1454,7 +1624,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             h('button', { type: 'button', class: 'binder-danger binder-small', 'data-act': 'delete-yes', onclick: () => void soft(ask('delete', { id: r.id })).then(() => { ui.record = null; ui.mode = 'list'; return refresh(); }) }, w('delete')),
             h('button', { type: 'button', class: 'binder-text-btn', onclick: () => { sure.hidden = true; } }, w('cancel')));
         const more = h('details', { class: 'binder-more', open: ui.more, ontoggle: (e) => { ui.more = e.currentTarget.open; } }, h('summary', { 'data-act': 'more' }, `⋯ ${w('more')}`),
-            l.fields.length ? h('div', { class: 'binder-fields' }, l.fields.map(field)) : null,
+            l.fields.length ? h('div', { class: 'binder-fields' }, l.fields.filter((f) => f.type !== 'relation' && f.type !== 'dates').map(field)) : null,
             h('div', { class: 'binder-history' }, h('h3', {}, `${w('history')} · ${history.length}`),
                 history.slice().reverse().map((x) => h('div', { class: 'binder-log' }, h('time', {}, stamp(x.at)), `${x.by.name} · ${words[`op-${x.op}`] ?? x.op}${x.op === 'move' && x.change ? ` → ${stateName(x.change.to)}` : ''}`))),
             can ? h('div', { class: 'binder-actions' },
@@ -1473,6 +1643,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             canMatrix(l) ? courseEditor(r, l, can) : null,
             quickActs(r, l, { row: true, comment: () => { const n = root.querySelector('.binder-record textarea[maxlength="2000"]'); n?.scrollIntoView?.({ block: 'center' }); n?.focus?.(); } }),
             about,
+            familyBox(l, r, ui.record.kin, can), datesBox(l, r, ui.record.kin, can),
             whoLine || whoEdit ? h('div', { class: 'binder-who-wrap' }, whoLine, whoEdit) : null,
             attached, addRow, notes, more);
     }
@@ -1501,7 +1672,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         h('button', { type: 'button', class: 'binder-ghost', onclick: () => { states.push({ name: '' }); drawStates(); } }, `+ ${w('add-state')}`));
         const drawFields = () => fieldRows.replaceChildren(...fields.map((f, i) => h('div', { class: 'binder-row binder-edit' },
             h('input', { type: 'text', value: f.name, 'aria-label': w('name'), oninput: (e) => { f.name = e.target.value; } }),
-            h('select', { 'aria-label': w('type'), onchange: (e) => { f.type = e.target.value; } }, TYPES.map((t) => h('option', { value: t, selected: t === f.type }, t))),
+            h('select', { 'aria-label': w('type'), onchange: (e) => { f.type = e.target.value; } }, (canTree(l) ? [...TYPES, 'relation', 'dates'] : TYPES).map((t) => h('option', { value: t, selected: t === f.type }, t))),
             h('button', { type: 'button', class: 'binder-x', 'aria-label': w('delete'), onclick: () => { fields.splice(i, 1); drawFields(); } }, '×'))),
         h('button', { type: 'button', class: 'binder-ghost', onclick: () => { fields.push({ name: '', type: 'text' }); drawFields(); } }, `+ ${w('add-field')}`));
         drawStates(); drawFields();
@@ -1557,6 +1728,369 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                     onclick: () => void soft(ask('edit-list', { list: l.id, title: title.value, states: states.filter((s) => s.name.trim()), fields: fields.filter((f) => f.name.trim()) })).then(() => { ui.mode = 'list'; return refresh(); }) }, w('save'))));
     }
 
+
+    /* ---- RELATIONS: the family tree and the circle (18-12) ---- */
+    /* Kept across repaints, per list: the layout, who is in the middle, the zoom, the groups hidden. */
+    const rel = { list: null, mode: null, focus: null, view: null, hide: new Set(), find: '' };
+    const SVG = 'http://www.w3.org/2000/svg';
+    const sv = (tag, attrs = {}, text = null) => {
+        const e = document.createElementNS ? document.createElementNS(SVG, tag) : document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) e.setAttribute(k, String(v));
+        if (text !== null) e.textContent = text;
+        return e;
+    };
+    const px = (el, k, v) => { el.style?.setProperty(k, `${Math.round(v)}px`); return el; };
+    /* FAMILY LINES: the surname a person was born with (their birth name, else the last word of their name); the six
+       most borne get a colour each, said in a key under the tree; the others a neutral line. */
+    const surname = (r) => String(r.fields?.maiden || String(r.title).trim().split(/\s+/).at(-1) || '').trim();
+    const linesOf = (records) => {
+        const n = new Map(); for (const r of records) { const s0 = surname(r); if (s0) n.set(s0, (n.get(s0) ?? 0) + 1); }
+        const top = [...n].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6).map(([s0]) => s0);
+        const f = (r) => { const i = top.indexOf(surname(r)); return i < 0 ? 'var(--bt-l0)' : `var(--bt-l${i + 1})`; };
+        f.top = top; return f;
+    };
+    const lineKey = (colour) => (colour.top.length ? h('p', { class: 'binder-tree-legend binder-tree-lines-key' }, h('span', {}, w('lines')),
+        colour.top.map((s0, i) => h('span', {}, h('i', { class: 'bt-swatch', 'aria-hidden': 'true', style: null, 'data-l': String(i + 1) }), s0))) : null);
+    const cap = (t) => String(t).charAt(0).toLocaleUpperCase(lang) + String(t).slice(1);
+    const life = (r) => lifeOf(r, words);
+    const roman = (n) => { const R = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]; let s = ''; for (const [v, t] of R) while (n >= v) { s += t; n -= v; } return s; };
+    /* One person on the canvas: a card with its family line on top, its photo, its name, its birth name, its years. */
+    function tcard(l, p, { focus = false, big = false, colour = null } = {}) {
+        const src = imageOf(l, p.r, picture);
+        const el = h('div', { class: `binder-tcard${focus ? ' focus' : ''}${big ? ' big' : ''}`, 'data-record': p.id ?? p.r.id, title: p.r.title },
+            h('span', { class: 'binder-tcard-line', 'aria-hidden': 'true' }),
+            src ? h('img', { src, alt: '', class: 'binder-tcard-photo', loading: 'lazy' }) : null,
+            h('span', { class: 'binder-tcard-text' },
+                h('b', { class: 'binder-tcard-name' }, p.r.title),
+                p.r.fields?.maiden ? h('i', { class: 'binder-tcard-maiden' }, `(${p.r.fields.maiden})`) : null,
+                h('span', { class: 'binder-tcard-life' }, life(p.r))));
+        el.style?.setProperty('--line', colour ? colour(p.r) : 'var(--bt-l0)');
+        px(px(el, 'left', p.x), 'top', p.y);
+        return el;
+    }
+    /* THE CANVAS: what is drawn, moved by a finger or a mouse (drag; two fingers or Ctrl+wheel zoom), three
+       buttons (−, +, whole). Small enough to fit, it is shown whole and still: nothing to learn. */
+    function canvas(key, inner, W, H, { focus = null, onTap, labels = [], fitAll = false } = {}) {
+        /* The generations' names stay at the left edge whatever is in sight, following their band up and down. */
+        const tags = labels.map((x) => h('span', { class: 'binder-tree-gen' }, x.text, x.sub ? h('small', {}, x.sub) : null));
+        const vp = h('div', { class: 'binder-tree-vp', 'aria-hidden': 'true' }, inner, tags.length ? h('div', { class: 'binder-tree-gens' }, tags) : null);
+        px(px(inner, 'width', W), 'height', H);
+        let v = rel.view?.key === key ? rel.view : null;
+        const apply = () => { inner.style?.setProperty('transform', `translate(${v.x}px, ${v.y}px) scale(${v.s})`);
+            const strip = tags.length ? tags[0].parentNode : null;
+            /* The left column in sight: its own names; out of sight: a narrow strip on the edge says the generation. */
+            strip?.toggleAttribute?.('hidden', v.x + (TREE.GUTTER - 8) * v.s > 0);
+            tags.forEach((t, i) => { px(t, 'top', v.y + labels[i].y * v.s); }); };
+        const clamp = () => { const vw = vp.clientWidth || 360; const vh = vp.clientHeight || 400; const m = 60;
+            v.x = Math.min(vw - m, Math.max(m - W * v.s, v.x)); v.y = Math.min(vh - m, Math.max(m - H * v.s, v.y)); };
+        const zoomAt = (s, cx, cy) => { const s1 = Math.max(0.25, Math.min(1.6, s)); v.x = cx - (cx - v.x) * (s1 / v.s); v.y = cy - (cy - v.y) * (s1 / v.s); v.s = s1; clamp(); apply(); rel.view = v; };
+        const centreOn = (pt) => { const vw = vp.clientWidth; const vh = vp.clientHeight; v.x = vw / 2 - pt.x * v.s; v.y = vh / 2 - pt.y * v.s; clamp(); apply(); };
+        const fit = () => {
+            const vw = vp.clientWidth || 360; const free = Math.min(window.innerHeight * 0.72, 760);
+            const s = Math.min(1, vw / W, free / H);
+            const still = s >= 0.72;
+            vp.toggleAttribute?.('data-still', still);
+            if (still) { px(vp, 'height', H * s + 2); v = { key, s, x: (vw - W * s) / 2, y: 0 }; apply(); rel.view = v; return; }
+            const phone = vw < 560;
+            /* A small tree, or a circle: opened whole, to the width (a finger zooms in); a big tree: on its person, readable. */
+            /* The zoom buttons keep a column of their own on the right: no card under them. */
+            if (fitAll && Math.min(1, (vw - 76) / W) >= 0.72) { const room = vw - 16 - 60; const s1 = Math.min(1, room / W); v = { key, s: s1, x: 0, y: 0 }; px(vp, 'height', Math.min(free, H * s1 + 24)); v.x = Math.max(8, (room - W * s1) / 2); v.y = 12; clamp(); apply(); rel.view = v; return; }
+            v = { key, s: phone ? 0.8 : 0.9, x: 0, y: 0 };
+            /* No empty paper under a tree shorter than the screen. */
+            px(vp, 'height', Math.min(free, H * v.s + 24));
+            if (focus) centreOn(focus); else { v.x = (vw - W * v.s) / 2; v.y = 8; clamp(); apply(); }
+            rel.view = v;
+        };
+        const tools = h('div', { class: 'binder-tree-tools' },
+            h('button', { type: 'button', 'data-act': 'zoom-out', 'aria-label': w('zoom-out'), title: w('zoom-out'), onclick: () => zoomAt(v.s / 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '−'),
+            h('button', { type: 'button', 'data-act': 'zoom-in', 'aria-label': w('zoom-in'), title: w('zoom-in'), onclick: () => zoomAt(v.s * 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '+'),
+            h('button', { type: 'button', 'data-act': 'zoom-fit', 'aria-label': w('zoom-fit'), title: w('zoom-fit'), onclick: () => { const vw = vp.clientWidth; const vh = vp.clientHeight; v.s = Math.max(0.25, Math.min(1, vw / W, vh / H)); v.x = (vw - W * v.s) / 2; v.y = (vh - H * v.s) / 2; apply(); rel.view = v; } }, '⤢'));
+        const wrap = h('div', { class: 'binder-tree-wrap' }, vp, tools);
+        /* tap-ok: a finger that moves pans, two pinch; a tap without moving opens the card under it. */
+        const pts = new Map(); let moved = false; let pinch = null; let downOn = null;
+        vp.addEventListener('pointerdown', (e) => { downOn = e.target instanceof Element ? e.target.closest('.binder-tcard') : null; if (vp.hasAttribute?.('data-still') && e.pointerType !== 'mouse') { pts.clear(); moved = false; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); return; }
+            pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (pts.size === 1) moved = false;
+            if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: v.s }; } });
+        vp.addEventListener('pointermove', (e) => {
+            const p = pts.get(e.pointerId); if (!p || !v) return;
+            if (vp.hasAttribute?.('data-still')) { if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) moved = true; return; }
+            const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+            if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 8) { if (!moved) { try { vp.setPointerCapture(e.pointerId); } catch { /* ok */ } } moved = true; }
+            if (pts.size >= 2 && pinch) { const [a, b] = [...pts.values()]; const r = vp.getBoundingClientRect(); zoomAt(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); return; }
+            if (moved) { v.x += dx; v.y += dy; clamp(); apply(); rel.view = v; }
+        });
+        const end = (e) => {
+            const p = pts.get(e.pointerId); pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+            if (e.type === 'pointerup' && p && !moved && pts.size === 0) {
+                const card = downOn ?? (e.target instanceof Element ? e.target.closest('.binder-tcard') : null);
+                if (card) onTap?.(card.dataset.record);
+            }
+        };
+        vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
+        vp.addEventListener('wheel', (e) => { if (!v || vp.hasAttribute?.('data-still')) return; e.preventDefault(); const r = vp.getBoundingClientRect();
+            if (e.ctrlKey || e.metaKey) zoomAt(v.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top); else { v.x -= e.deltaX; v.y -= e.deltaY; clamp(); apply(); rel.view = v; } }, { passive: false });
+        requestAnimationFrame(() => { if (!vp.isConnected) return; if (v && v.key === key) { const vw = vp.clientWidth; const s = Math.min(1, vw / W, Math.min(window.innerHeight * 0.72, 760) / H);
+            if (s >= 0.72) fit(); else { px(vp, 'height', Math.min(window.innerHeight * 0.72, 760, H * v.s + 24)); apply(); } } else fit(); });
+        return { wrap, centreOn: (pt) => { if (v) centreOn(pt); } };
+    }
+    /* Who is in the middle (circle) or in sight first (a phone): the card last opened in this list, else the last changed. */
+    const focusOf = (records, ids) => (ids.includes(rel.focus) ? rel.focus : [...records].filter((r) => ids.includes(r.id)).sort((a, b) => String(b.changed ?? '').localeCompare(String(a.changed ?? '')))[0]?.id ?? null);
+    /* "Centre on…": a name typed, the people it matches; one picked goes in the middle. */
+    function finder(records, ids, go) {
+        const box2 = h('div', { class: 'binder-tree-find' });
+        const out = h('div', { class: 'binder-tree-found', role: 'listbox', 'aria-label': w('centre-on') });
+        const input = h('input', { type: 'search', placeholder: `${w('centre-on')}…`, 'aria-label': w('centre-on'), value: rel.find, autocomplete: 'off' });
+        const show = () => {
+            const q = input.value.trim().toLowerCase(); rel.find = input.value;
+            out.replaceChildren(...(q ? records.filter((r) => ids.includes(r.id) && r.title.toLowerCase().includes(q)).slice(0, 5)
+                .map((r) => h('button', { type: 'button', role: 'option', class: 'binder-tree-hit', onclick: () => { rel.find = ''; go(r.id); } }, r.title, h('small', {}, ` ${life(r)}`))) : []));
+        };
+        input.addEventListener('input', show); show();
+        box2.append(input, out);
+        return box2;
+    }
+    /* THE TREE, AS A LIST (keyboard, screen reader): each family from its eldest, a couple on one line, its
+       children nested; every name opens its card. Hidden from sight until it holds the focus. */
+    function outline(l, t) {
+        const k = t.kin; const P = new Map(t.people.map((p) => [p.id, p.r])); const done = new Set();
+        const btn = (id) => h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(P.get(id)) }, `${P.get(id).title}, ${life(P.get(id))}`);
+        const item = (id) => {
+            done.add(id);
+            const partners = k.get(id).partners.filter((q) => P.has(q.id));
+            for (const q of partners) done.add(q.id);
+            const kids = [...new Set([id, ...partners.map((q) => q.id)].flatMap((x) => k.get(x).children.map((c) => c.id)))].filter((c) => P.has(c) && !done.has(c));
+            return h('li', {}, btn(id), ...partners.map((q) => h('span', {}, ` ${w('with')} `, btn(q.id))),
+                kids.length ? h('ul', {}, kids.map((c) => (done.has(c) ? null : item(c)))) : null);
+        };
+        const roots = t.people.filter((p) => !k.get(p.id).parents.length && !k.get(p.id).partners.some((q) => k.get(q.id).parents.length)).sort((a, b) => a.g - b.g || a.x - b.x);
+        const lis = []; for (const p of roots) if (!done.has(p.id)) lis.push(item(p.id));
+        for (const p of t.people) if (!done.has(p.id)) lis.push(item(p.id));
+        return h('nav', { class: 'binder-tree-outline', 'aria-label': w('tree-list') }, h('h3', {}, w('tree-list')), h('ul', {}, lis));
+    }
+    function asFamily(l, records) {
+        const t = treeLayout(l, records);
+        const { CW, CH } = TREE;
+        const inner = h('div', { class: 'binder-tree-canvas' });
+        const svg = sv('svg', { width: t.width, height: t.height, viewBox: `0 0 ${t.width} ${t.height}`, class: 'binder-tree-lines' });
+        const at = new Map(t.people.map((p) => [p.id, p]));
+        const labels = [];
+        for (const g of t.gens) {
+            svg.append(sv('rect', { x: 6, y: g.y - 28, width: t.width - 12, height: CH + 44, rx: 14, class: 'bt-band' }));
+            svg.append(sv('text', { x: 18, y: g.y + 22, class: 'bt-gen' }, `${w('generation')} ${roman(g.g + 1)}`.toUpperCase()));
+            if (g.from) svg.append(sv('text', { x: 18, y: g.y + 42, class: 'bt-gen-years' }, `${g.from}${g.to !== g.from ? `–${g.to}` : ''}`));
+            /* A big tree is moved about: its generation names also stay in sight on the left edge. */
+            if (t.people.length > 12) labels.push({ y: g.y + 4, text: roman(g.g + 1), sub: g.from ? `${g.from}${g.to !== g.from ? `–${g.to}` : ''}` : '' });
+        }
+        const midY = (p) => p.y + CH / 2;
+        let dashed = false; let ended = false;
+        for (const c of t.couples) {
+            const a = at.get(c.a); const b = at.get(c.b); const y = midY(a);
+            const end = !!c.link.to; ended ||= end;
+            if (c.adjacent) {
+                svg.append(sv('line', { x1: a.x + CW, y1: y, x2: b.x, y2: y, class: `bt-couple${end ? ' ended' : ''}` }));
+                const mx = (a.x + CW + b.x) / 2;
+                if (c.link.detail === 'married' || c.link.detail === 'civil') {
+                    svg.append(sv('circle', { cx: mx - 4, cy: y, r: 6, class: 'bt-ring bt-ring-a' }));
+                    if (c.link.detail === 'married') svg.append(sv('circle', { cx: mx + 4, cy: y, r: 6, class: 'bt-ring' }));
+                }
+                const when = [yearOf(c.link.from, words), yearOf(c.link.to, words)].filter(Boolean).join('–');
+                if (when) svg.append(sv('text', { x: mx, y: y - 13, class: 'bt-when', 'text-anchor': 'middle' }, when));
+            } else {
+                const top = a.y - 6;
+                svg.append(sv('path', { d: `M${a.x + CW / 2} ${a.y} Q${(a.x + b.x + CW) / 2} ${top - 40} ${b.x + CW / 2} ${b.y}`, class: `bt-couple bt-arc${end ? ' ended' : ''}` }));
+            }
+        }
+        /* Each family's line in its own lane where two would run side by side in one gap. */
+        const lanes = new Map();
+        const loX = (f) => Math.min(...[...f.parents, ...f.children.map((c) => c.id)].map((id) => at.get(id)?.x ?? Infinity));
+        t.families.sort((a, b) => loX(a) - loX(b));
+        t.families.forEach((f, i) => {
+            const ps = f.parents.map((id) => at.get(id)).filter(Boolean); if (!ps.length) return;
+            const xs = [...ps.map((p) => p.x + CW / 2), ...f.children.map((c) => at.get(c.id)?.x + CW / 2).filter(Number.isFinite)];
+            const lo = Math.min(...xs); const hi = Math.max(...xs); const gap = lanes.get(ps[0].y) ?? []; lanes.set(ps[0].y, gap);
+            let lane = gap.findIndex((end) => end < lo - 6); if (lane < 0) { lane = gap.length; gap.push(hi); } else gap[lane] = hi;
+            f.lane = Math.min(lane, 4); void i;
+        });
+        t.families.forEach((f) => {
+            const ps = f.parents.map((id) => at.get(id)).filter(Boolean); if (!ps.length) return;
+            const pair = ps.length === 2 && t.couples.some((c) => c.adjacent && [c.a, c.b].sort().join('|') === f.parents.join('|'));
+            const ax = ps.reduce((s, p) => s + p.x + CW / 2, 0) / ps.length;
+            const ay = pair ? midY(ps[0]) + 7 : Math.max(...ps.map((p) => p.y + CH));
+            const bus = ps[0].y + CH + 40 + (f.lane ?? 0) * 10;
+            for (const c of f.children) {
+                const ch = at.get(c.id); if (!ch) continue;
+                const cx = ch.x + CW / 2; const r = Math.min(10, Math.abs(cx - ax) / 2);
+                const turn = cx === ax ? `V${ch.y}` : `V${bus - r} Q${ax} ${bus} ${ax + Math.sign(cx - ax) * r} ${bus} H${cx - Math.sign(cx - ax) * r} Q${cx} ${bus} ${cx} ${bus + r} V${ch.y}`;
+                const step = c.detail === 'adoptive' || c.detail === 'step'; dashed ||= step;
+                svg.append(sv('path', { d: `M${ax} ${ay} ${turn}`, class: `bt-child${step ? ' step' : ''}` }));
+            }
+        });
+        const ids = t.people.map((p) => p.id);
+        const fid = focusOf(records, ids); const fp = fid ? at.get(fid) : null;
+        /* The person in sight first is marked only where the tree is too big to see whole: a small one stays plain. */
+        const big = t.people.length > 12;
+        const colour = linesOf(records.filter((r) => !r.archived));
+        inner.append(svg, ...t.people.map((p) => tcard(l, p, { focus: big && p.id === fid, colour })));
+        const cv = canvas(`family|${l.id}|${t.width}|${t.height}`, inner, t.width, t.height, { labels, fitAll: !big, focus: fp ? { x: fp.x + CW / 2, y: fp.y + CH / 2 } : null, onTap: (id) => { rel.focus = id; open(records.find((r) => r.id === id)); } });
+        const legend = dashed || ended ? h('p', { class: 'binder-tree-legend' },
+            dashed ? h('span', {}, h('i', { class: 'bt-key step', 'aria-hidden': 'true' }), w('legend-step')) : null,
+            ended ? h('span', {}, h('i', { class: 'bt-key ended', 'aria-hidden': 'true' }), w('legend-ended')) : null) : null;
+        const aside = t.unplaced.length ? h('section', { class: 'binder-unplaced binder-tree-aside' }, h('h3', {}, `${w('not-placed')} · ${t.unplaced.length}`),
+            h('div', { class: 'binder-unplaced-row' }, t.unplaced.map((r) => h('button', { type: 'button', class: 'binder-chip binder-unplaced-chip', onclick: () => open(r) }, r.title))),
+            h('p', { class: 'binder-dim binder-small' }, w('not-placed-hint'))) : null;
+        if (!t.people.length) return h('div', { class: 'binder-tree' }, h('p', { class: 'binder-tree-empty' }, w('tree-empty')), aside);
+        return h('div', { class: 'binder-tree' }, top2(big ? finder(records, ids, (id) => { rel.focus = id; rel.view = null; paint(); }) : null),
+            big && fp ? h('p', { class: 'binder-tree-centre' }, `${w('centred-on')} `, h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(fp.r) }, fp.r.title)) : null,
+            cv.wrap, legend, lineKey(colour), outline(l, t), aside);
+    }
+    const groupName = (g) => cap(g.startsWith('label:') ? g.slice(6) : w(g === 'partners' ? 'partner' : g));
+    function asCircle(l, records) {
+        const { CW, CH } = TREE;
+        const { k } = kinship(l, records);
+        const ids = records.filter((r) => !r.archived).map((r) => r.id);
+        const linked = ids.filter((id) => { const v = k.get(id); return v.parents.length || v.partners.length || v.children.length || v.links.length; });
+        const centre = focusOf(records, linked.length ? linked : ids);
+        if (!centre) return h('div', { class: 'binder-tree' }, h('p', { class: 'binder-tree-empty' }, w('tree-empty')));
+        const c = circleLayout(l, records, centre, { hide: rel.hide });
+        const colour = linesOf(records.filter((r) => !r.archived));
+        const inner = h('div', { class: 'binder-tree-canvas' });
+        const svg = sv('svg', { width: c.width, height: c.height, viewBox: `0 0 ${c.width} ${c.height}`, class: 'binder-tree-lines' });
+        const cx = c.center.x + CW / 2; const cy = c.center.y + CH / 2;
+        const v = k.get(centre);
+        for (const p of c.people) {
+            const px0 = p.x + CW / 2; const py0 = p.y + CH / 2;
+            let d;
+            if (p.group === 'parents') d = `M${cx} ${c.center.y} V${c.center.y - 30} H${px0} V${p.y + CH}`;
+            else if (p.group === 'children') d = `M${cx} ${c.center.y + CH} V${p.y - 30} H${px0} V${p.y}`;
+            else if (p.group === 'siblings' || p.group === 'partners') d = `M${p.group === 'siblings' ? c.center.x : c.center.x + CW} ${cy} H${p.group === 'siblings' ? p.x + CW : p.x}`;
+            else { /* Round the children's row, never across a card: down, out to the left of everyone, down, in. */
+                const left = Math.min(...c.people.filter((q) => !q.group.startsWith('label:') && q.group !== 'parents').map((q) => q.x), c.center.x) - 18;
+                d = `M${cx} ${c.center.y + CH} V${c.center.y + CH + 18} H${left} V${p.y - 18} H${px0} V${p.y}`; }
+            const step = p.group === 'parents' ? v.parents.find((e) => e.id === p.id)?.detail : p.group === 'children' ? v.children.find((e) => e.id === p.id)?.detail : null;
+            svg.append(sv('path', { d, class: `bt-child${p.group.startsWith('label:') ? ' bt-other' : ''}${step === 'adoptive' || step === 'step' ? ' step' : ''}` }));
+            if (p.group === 'partners') { const e = v.partners.find((x) => x.id === p.id); if (e?.detail === 'married') { const mx = p.x - 23 - (p.x - c.center.x - CW - 46) / 2; svg.append(sv('circle', { cx: mx - 4, cy, r: 6, class: 'bt-ring bt-ring-a' }), sv('circle', { cx: mx + 4, cy, r: 6, class: 'bt-ring' })); } }
+        }
+        for (const lb of c.labels) svg.append(sv('text', { x: lb.x + 4, y: lb.y, class: 'bt-when bt-glabel' }, groupName(lb.group)));
+        inner.append(svg, tcard(l, { ...c.center }, { focus: true, colour }), ...c.people.map((p) => tcard(l, p, { colour })));
+        const go = (id) => { rel.focus = id; rel.view = null; paint(); };
+        const cv = canvas(`circle|${l.id}|${centre}|${c.width}|${c.height}|${[...rel.hide].join(',')}`, inner, c.width, c.height, { fitAll: true, focus: { x: cx, y: cy }, onTap: (id) => (id === centre ? open(records.find((r) => r.id === id)) : go(id)) });
+        const chips = c.groups.length > 1 ? h('div', { class: 'binder-tree-chips', role: 'group', 'aria-label': w('show-links') }, c.groups.map((g) => h('button', { type: 'button', class: 'binder-chip', 'aria-pressed': String(!g.hidden),
+            onclick: () => { if (rel.hide.has(g.group)) rel.hide.delete(g.group); else rel.hide.add(g.group); rel.view = null; paint(); } }, `${groupName(g.group)} · ${g.count}`))) : null;
+        const P = new Map(records.map((r) => [r.id, r]));
+        const list = h('nav', { class: 'binder-tree-outline', 'aria-label': w('tree-list') }, h('h3', {}, P.get(centre).title),
+            h('ul', {}, c.groups.map((g) => h('li', {}, `${groupName(g.group)} : `, ...c.people.filter((p) => p.group === g.group).map((p) => h('button', { type: 'button', class: 'binder-text-btn', onclick: () => go(p.id) }, p.r.title))))));
+        return h('div', { class: 'binder-tree' }, top2(linked.length > 8 ? finder(records, linked, go) : null),
+            h('p', { class: 'binder-tree-centre' }, `${w('centred-on')} `, h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(P.get(centre)) }, P.get(centre).title), h('span', { class: 'binder-dim' }, ` · ${life(P.get(centre))}`)),
+            chips, cv.wrap, lineKey(colour), list, c.people.length ? null : h('p', { class: 'binder-dim binder-small' }, w('not-placed-hint')));
+    }
+    /* The search of a view, put by the view on the row of the Family / Circle switch. */
+    let head = null;
+    const top2 = (el) => { head = el; return null; };
+    function asRelations(l, records) {
+        if (rel.list !== l.id) { rel.list = l.id; rel.mode = null; rel.focus = null; rel.view = null; rel.hide = new Set(); rel.find = ''; }
+        const hasParents = records.some((r) => Array.isArray(r.fields?.parents) && r.fields.parents.length);
+        const mode = rel.mode ?? (hasParents ? 'family' : 'circle');
+        const toggle = h('div', { class: 'binder-seg binder-tree-mode', role: 'group', 'aria-label': w('relations') }, ['family', 'circle'].map((m) => h('button', { type: 'button', 'aria-pressed': String(m === mode), 'data-mode': m,
+            onclick: () => { rel.mode = m; rel.view = null; paint(); } }, w(`layout-${m}`))));
+        head = null;
+        const body = mode === 'family' ? asFamily(l, records) : asCircle(l, records);
+        return h('div', { class: 'binder-relations' }, h('div', { class: 'binder-tree-head' }, toggle, head), body);
+    }
+
+    /* ---- A PERSON'S CARD: their family and their dates (18-12) ---- */
+    /* A day as a person reads it: "4 March 1921", "about 1850", "1921". */
+    const dayText = (v) => {
+        const m = /^(?:(about|before|after) )?(.+)$/.exec(String(v ?? '')); if (!m) return String(v ?? '');
+        let d = m[2];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { try { d = new Date(`${d}T00:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } }
+        return m[1] ? `${w(m[1])} ${d}` : d;
+    };
+    /* Labels offered for a free link, and the other side of those that have one. */
+    const LABELS = ['friend', 'godparent', 'colleague', 'neighbour', 'guardian'];
+    const BACK = { godparent: 'godchild', guardian: 'ward' };
+    function familyBox(l, r, kin, can) {
+        if (!canTree(l) || !kin) return null;
+        const others = (ui.data?.list?.id === l.id ? ui.data.records : []).filter((x) => x.id !== r.id && !x.archived);
+        const ask2 = (op, args) => void soft(ask(op, { list: l.id, ...args })).then(() => { ui.open = null; return refresh(); });
+        const detailWord = (e) => [e.detail ? w(`d-${e.detail}`) : '', [yearOf(e.from, words), yearOf(e.to, words)].filter(Boolean).join('–')].filter(Boolean).join(' · ');
+        /* Every link between the two, as it was: what "Undo" gives back after a ×. */
+        const again = (id) => [
+            ...kin.parents.filter((e) => e.id === id).map((e) => ({ from: id, kind: 'parent', to: r.id, ...(e.detail ? { detail: e.detail } : {}) })),
+            ...kin.children.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'parent', to: id, ...(e.detail ? { detail: e.detail } : {}) })),
+            ...kin.partners.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'partner', to: id, ...(e.detail ? { detail: e.detail } : {}), ...(e.from ? { since: e.from } : {}), ...(e.to ? { until: e.to } : {}) })),
+            ...kin.links.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'other', to: id, label: e.own ?? e.label, ...(e.back ? { back: e.back } : {}) })),
+            ...kin.linkedFrom.filter((e) => e.id === id).map((e) => ({ from: id, kind: 'other', to: r.id, label: e.label, ...(e.back ? { back: e.back } : {}) }))];
+        const unlink = (e) => { const redo = again(e.id); void soft(ask('unlink', { list: l.id, from: r.id, to: e.id })).then(() => { ui.open = null; ui.undo = { card: r.id, title: e.title, redo }; return refresh(); }); };
+        const chip = (e, { off = true, row = '' } = {}) => h('span', { class: 'binder-kin' },
+            h('button', { type: 'button', class: 'binder-text-btn', onclick: () => void openRecord(e.id, { from: r.title }) }, e.title),
+            detailWord(e) ? h('small', { class: 'binder-dim' }, ` ${detailWord(e)}`) : null,
+            can && off ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('unlink')} · ${row}: ${e.title}`, title: w('unlink'), onclick: () => unlink(e) }, '×') : null);
+        const undo = ui.undo?.card === r.id ? h('p', { class: 'binder-kin-undo', role: 'status' }, `${w('unlinked')} : ${ui.undo.title} `,
+            h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'undo-unlink', onclick: () => { const u = ui.undo; ui.undo = null;
+                void soft(u.redo.reduce((p, a) => p.then(() => ask('link', { list: l.id, ...a })), Promise.resolve())).then(refresh); } }, w('undo'))) : null;
+        /* The picker: a name searched among the cards of this list; the kind of link said before. */
+        const picker = (row) => {
+            const q = h('input', { type: 'search', placeholder: w('search-person'), 'aria-label': w('search-person'), autocomplete: 'off' });
+            const detail = row === 'parents' ? h('select', { 'aria-label': w('kind') }, ['', 'biological', 'adoptive', 'step'].map((d) => h('option', { value: d }, d ? w(`d-${d}`) : '—')))
+                : row === 'partners' ? h('select', { 'aria-label': w('kind') }, ['married', 'civil', 'partner'].map((d) => h('option', { value: d }, w(`d-${d}`)))) : null;
+            const since = row === 'partners' ? h('input', { type: 'text', inputmode: 'numeric', placeholder: w('since'), 'aria-label': w('since'), size: '10' }) : null;
+            const used = [...new Set([...LABELS.map((x) => w(`lbl-${x}`)), ...(ui.data?.records ?? []).flatMap((x) => Object.values(x.fields ?? {}).filter(Array.isArray).flat().map((e) => e?.label).filter(Boolean))])];
+            const dl = row === 'links' ? h('datalist', { id: `binder-labels-${r.id}` }, used.map((x) => h('option', { value: x }))) : null;
+            const label = row === 'links' ? h('input', { type: 'text', list: `binder-labels-${r.id}`, placeholder: w('link-label'), 'aria-label': w('link-label'), maxlength: '40' }) : null;
+            const found = h('div', { class: 'binder-kin-found', role: 'listbox', 'aria-label': w('choose-person') });
+            const choose = (o) => {
+                if (row === 'parents') return ask2('link', { from: o.id, kind: 'parent', to: r.id, ...(detail.value ? { detail: detail.value } : {}) });
+                if (row === 'children') return ask2('link', { from: r.id, kind: 'parent', to: o.id });
+                if (row === 'partners') return ask2('link', { from: r.id, kind: 'partner', to: o.id, detail: detail.value, ...(since.value.trim() ? { since: since.value.trim() } : {}) });
+                const lb = label.value.trim(); if (!lb) { label.focus(); return; }
+                const key = LABELS.find((x) => w(`lbl-${x}`).toLowerCase() === lb.toLowerCase());
+                return ask2('link', { from: o.id, kind: 'other', to: r.id, label: lb, ...(key && BACK[key] ? { back: w(`lbl-${BACK[key]}`) } : {}) });
+            };
+            const show = () => { const t = q.value.trim().toLowerCase();
+                found.replaceChildren(...others.filter((o) => !t || o.title.toLowerCase().includes(t)).slice(0, 8).map((o) => h('button', { type: 'button', role: 'option', class: 'binder-chip', onclick: () => choose(o) }, o.title, h('small', {}, ` ${lifeOf(o, words)}`)))); };
+            q.addEventListener('input', show); show();
+            requestAnimationFrame(() => q.focus?.());
+            return h('div', { class: 'binder-kin-pick' }, h('div', { class: 'binder-row binder-edit' }, detail, since, label, dl), q, found,
+                h('button', { type: 'button', class: 'binder-text-btn binder-small', onclick: () => { ui.open = null; paint(); } }, w('cancel')));
+        };
+        const row = (key, name, list, { add = true, off = true } = {}) => {
+            if (!list.length && !(can && add)) return null;
+            const open1 = ui.open === `pick:${key}`;
+            return h('div', { class: 'binder-kin-row', 'data-kin': key }, h('span', { class: 'binder-kin-name' }, name),
+                h('div', { class: 'binder-kin-list' }, list.map((e) => chip(e, { off, row: name })),
+                    can && add && !open1 ? h('button', { type: 'button', class: 'binder-kin-add', 'data-act': `pick-${key}`, 'aria-label': `${name || w('linked-people')}: ${w('choose-person')}`, title: w('choose-person'), onclick: () => { ui.open = `pick:${key}`; paint(); } }, list.length ? '+' : `+ ${w('choose-person')}`) : null),
+                open1 ? picker(key) : null);
+        };
+        const groups = new Map();
+        for (const e of [...kin.links, ...kin.linkedFrom]) { const lb = e.label || '—'; if (!groups.has(lb)) groups.set(lb, []); groups.get(lb).push(e); }
+        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), undo,
+            row('parents', w('parents'), kin.parents),
+            row('partners', w('partner'), kin.partners),
+            row('children', w('children'), kin.children),
+            kin.siblings.length ? row('siblings', w('siblings'), kin.siblings, { add: false, off: false }) : null,
+            h('h3', { class: 'binder-kin-h' }, w('linked-people')),
+            ...[...groups].map(([lb, list]) => row(`g:${lb}`, cap(lb), list, { add: false })),
+            row('links', groups.size ? '' : w('none-yet'), [], { add: true }));
+    }
+    function datesBox(l, r, kin, can) {
+        if (!canTree(l)) return null;
+        const df = l.fields.find((f) => f.type === 'dates');
+        const rows = [];
+        if (r.fields?.born) rows.push({ day: r.fields.born, label: l.fields.find((f) => f.id === 'born')?.name ?? w('born') });
+        for (const p of kin?.partners ?? []) { if (p.from) rows.push({ day: p.from, label: `${w(p.detail === 'married' ? 'wedding' : 'union')} · ${p.title}` }); if (p.to) rows.push({ day: p.to, label: `${w('union-end')} · ${p.title}` }); }
+        if (r.fields?.died) rows.push({ day: r.fields.died, label: l.fields.find((f) => f.id === 'died')?.name ?? w('died') });
+        for (const d of df && Array.isArray(r.fields?.[df.id]) ? r.fields[df.id] : []) rows.push({ ...d, own: true });
+        rows.sort((a, b) => String(a.day).replace(/^[a-z]+ /, '').localeCompare(String(b.day).replace(/^[a-z]+ /, '')));
+        if (!rows.length && !can) return null;
+        const day = h('input', { type: 'text', placeholder: w('date-hint'), 'aria-label': w('date'), size: '14' });
+        const what = h('input', { type: 'text', placeholder: w('date-what'), 'aria-label': w('date-what'), maxlength: '80' });
+        const add = () => { if (!day.value.trim() || !what.value.trim()) return; void soft(ask('date', { list: l.id, card: r.id, day: day.value.trim(), label: what.value.trim() })).then(refresh); };
+        return h('section', { class: 'binder-sec binder-dates' }, h('h3', {}, w('key-dates')),
+            rows.length ? h('ul', { class: 'binder-dates-list' }, rows.map((d) => h('li', {}, h('time', {}, dayText(d.day)), ` ${d.label}`,
+                can && d.own ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('remove')}: ${d.label}`, title: w('remove'), onclick: () => void soft(ask('date', { list: l.id, card: r.id, day: d.day, label: d.label, remove: true })).then(refresh) }, '×') : null))) : null,
+            can ? h('div', { class: 'binder-row binder-edit binder-dates-add' }, day, what, h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'add-date', onclick: add }, w('add'))) : null);
+    }
+
     async function paint() {
         if (!alive) return;
         const parts = [];
@@ -1576,6 +2110,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 /* Empty: say why when a filter hides everything, not a bare "nothing here". */
                 const emptyWhy = ui.archived ? w('none-archived') : ui.mine ? w('none-mine') : w('no-records');
                 parts.push(records.length === 0 ? h('p', { class: 'binder-empty' }, emptyWhy)
+                    : view === 'tree' && canTree(l) ? asRelations(l, records)
                     : view === 'columns' ? asColumns(l, records) : view === 'cards' ? asCards(l, records)
                         : view === 'matrix' && canMatrix(l) ? asMatrix(l, records) : asList(l, records));
             }

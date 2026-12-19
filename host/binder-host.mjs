@@ -45,6 +45,11 @@ const MATRIX_FIELDS = [
     ['charge', 'the effort it takes (100: a lot)'],
     ['delegabilite', "the share of the second person on the card, its reinforcement (0: none; 100: they do it all); with nobody second yet, how much someone could take"],
 ];
+/* FAMILY, as an agent reads it (18-12): links by number and name, their kind said. */
+const isFamily = (l) => (l?.fields ?? []).some((f) => f.type === 'relation');
+const linkWord = (e) => [e.detail, e.from ? `from ${e.from}` : '', e.to ? `to ${e.to}` : ''].filter(Boolean).join(', ');
+const kinLine = (e) => `#${e.id} ${e.title}${linkWord(e) ? ` (${linkWord(e)})` : ''}`;
+export const FAMILY_GUIDE = 'Family: binder link LIST A KIND B -- A is B\'s KIND: parent, child, partner, or other with --label (friend, godparent; --back godchild for the other side). Cards by number or name. --detail adoptive|step (parent), married|civil|partner (partner), --from/--to DAY (a wedding, a divorce). binder unlink LIST A B; binder date LIST A DAY "label" (a baptism, a move). Days: 1921-03-04, 1921, about 1850, before 1900.';
 const ownerIds = (records) => [...new Set(records.flatMap((r) => r.owners ?? []))];
 export function matrixGuide(l, ids = [], people = []) {
     const has = (id) => l.fields.some((f) => f.id === id);
@@ -130,10 +135,16 @@ export function say(op, data, list, people = []) {
                 for (const r of here) {
                     out.push(`  #${r.id} ${r.title}${owners(r)}${due(r)}${r.repeat ? ` ↻${typeof r.repeat === 'number' ? ` ${r.repeat}d` : ''}` : ''}${r.attached.length ? ` [${r.attached.length} attached]` : ''}`);
                     if (r.description) out.push(`      ${firstLine(r.description).slice(0, 120)}`);
+                    if (isFamily(l)) {
+                        const fam = l.fields.filter((f) => f.type === 'relation' && Array.isArray(r.fields?.[f.id]) && r.fields[f.id].length)
+                            .map((f) => `${f.name.toLowerCase()} ${r.fields[f.id].map((e) => `#${e.id}${e.back ?? e.label ? ` ${e.back ?? e.label}` : ''}${e.detail ? ` ${e.detail}` : ''}`).join(', ')}`);
+                        if (fam.length) out.push(`      ${fam.join('; ')}`);
+                    }
                 }
             }
             if (l.states.some((x) => x.gate)) out.push('Past a gate, only what a person approved.');
             if (isMatrix(l)) out.push(matrixGuide(l, ownerIds(records), people));
+            if (isFamily(l) || l.template === 'people') out.push(FAMILY_GUIDE);
             return out.join('\n');
         }
         case 'get': {
@@ -147,7 +158,15 @@ export function say(op, data, list, people = []) {
             if (r.description) out.push('Description:', ...r.description.split('\n').map((x) => (x ? `  ${x}` : '')));
             else out.push('No description yet: give one (what it is and why, 1-3 lines for a person) with binder edit ID --description "...".');
             if (!r.attached.length) out.push('Nothing attached yet: attach the sources it stands on (the message that asked, a mail, a file, a commit, a link) with binder attach ID KIND REF "title" -- rather than their text in the card.');
-            for (const f of l.fields) if (r.fields[f.id] !== undefined) out.push(`  ${f.name}: ${r.fields[f.id]}${r.cover === `field:${f.id}` ? ' (cover)' : ''}`);
+            for (const f of l.fields) if (r.fields[f.id] !== undefined && f.type !== 'relation' && f.type !== 'dates') out.push(`  ${f.name}: ${r.fields[f.id]}${r.cover === `field:${f.id}` ? ' (cover)' : ''}`);
+            for (const f of l.fields) if (f.type === 'dates' && Array.isArray(r.fields[f.id]) && r.fields[f.id].length) out.push(`  ${f.name}: ${r.fields[f.id].map((d) => `${d.day} ${d.label}`).join('; ')}`);
+            if (data.kin) {
+                const k = data.kin;
+                const row = (name, list, fn = kinLine) => (list.length ? [`  ${name}: ${list.map(fn).join(', ')}`] : []);
+                const fam = [...row('parents', k.parents), ...row('partners', k.partners), ...row('children', k.children), ...row('brothers and sisters', k.siblings, (e) => `#${e.id} ${e.title}`),
+                    ...row('linked', [...k.links, ...k.linkedFrom], (e) => `${e.label || 'linked'} #${e.id} ${e.title}`)];
+                out.push(...(fam.length ? ['Family:', ...fam] : ['Family: no link yet (binder link LIST A parent|child|partner|other B).']));
+            }
             { const lacks = matrixMissing(l, r); if (lacks) out.push(lacks); }
             if (r.notes.length) { out.push('Notes:'); r.notes.forEach((n, i) => out.push(`  ${i + 1}. ${day(n.at)} ${n.by.name}: ${n.text.replace(/\n/g, '\n    ')}${n.edited ? ' (edited)' : ''}`)); }
             if (r.attached.length) { out.push('Attached:'); for (const a of r.attached) out.push(`  ${a.kind} ${a.kind === 'record' ? `#${a.ref}` : a.ref}${a.title ? ` "${a.title}"` : ''}${r.cover === a.id ? ' (cover)' : ''}`); }
@@ -161,10 +180,20 @@ export function say(op, data, list, people = []) {
         case 'note': return 'Noted.';
         case 'edit-note': return 'The note is changed.';
         case 'attach': return 'Attached.';
+        case 'link': {
+            const { kind, a, b, link: e } = data;
+            const w = linkWord(e ?? {});
+            if (kind === 'partner') return `Linked: #${a.id} ${a.title} and #${b.id} ${b.title} are partners${w ? ` (${w})` : ''}.`;
+            if (kind === 'other') return `Linked: #${a.id} ${a.title} is ${e.label} of #${b.id} ${b.title}${e.back ? `; ${b.title}'s side reads ${e.back}` : ''}.`;
+            return `Linked: #${a.id} ${a.title} is ${kind === 'parent' ? 'a parent' : 'a child'} of #${b.id} ${b.title}${w ? ` (${w})` : ''}.`;
+        }
+        case 'unlink': return `Unlinked #${data.a.id} ${data.a.title} and #${data.b.id} ${data.b.title}.`;
+        case 'date': return `#${data.card.id} ${data.card.title}: ${data.dates.length ? data.dates.map((d) => `${d.day} ${d.label}`).join('; ') : 'no key date'}.`;
         case 'detach': return 'Taken off.';
         case 'archive': return data.archived ? `Archived #${data.id}.` : `Restored #${data.id}.`;
         case 'settings': case 'edit-settings': return `Lists an agent may make: ${data.agentLists}. Columns an agent may change: ${data.agentColumns ? 'yes' : 'no'}. Fields/type an agent may change: ${data.agentFields ? 'yes' : 'no'}.`;
-        case 'edit-list': case 'columns': return `The columns are set: ${(data.states ?? []).map((x) => x.name).join(', ')}.`;
+        case 'columns': return `The columns are set: ${(data.states ?? []).map((x) => x.name).join(', ')}.`;
+        case 'edit-list': return data.changed === 'view' ? `${data.title} now opens in its ${data.view} view.` : `The columns are set: ${(data.states ?? []).map((x) => x.name).join(', ')}.`;
         case 'field': return `The fields are set: ${(data.fields ?? []).map((x) => x.name).join(', ') || 'none'}.`;
         case 'retype': return `${data.title} is now a ${data.template} list (view: ${data.view}); its fields: ${data.fields.map((f) => f.name).join(', ') || 'none'}.`;
         case 'create-list': return `Made the list ${data.title} [${data.id}], yours to change: binder add ${data.id} "title".`;
@@ -210,6 +239,9 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                 case 'move': { const r = store.move(a.id, a.state, who, { next: a.next }); data = { ...r, stateName: store.record(r.id, who).list.states.find((x) => x.id === r.state)?.name }; break; }
                 case 'note': data = store.note(a.id, a.text, who); break;
                 case 'attach': data = store.attach(a.id, { kind: a.kind, ref: a.ref, title: a.title }, who); break;
+                case 'link': data = store.link(a.list, { from: a.from, kind: a.kind, to: a.to, detail: a.detail, since: a.since, until: a.until, label: a.label, back: a.back }, who); break;
+                case 'unlink': data = store.unlink(a.list, { from: a.from, to: a.to }, who); break;
+                case 'date': data = store.date(a.list, { card: a.card, day: a.day, label: a.label, remove: !!a.remove }, who); break;
                 case 'detach': data = store.detach(a.id, a.what, who); break;
                 case 'archive': data = store.archive(a.id, !a.restore, who); break;
                 /* A person's, from the page. */
@@ -221,7 +253,9 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                     data = store.editNote(a.id, n, a.text, who); break;
                 }
                 case 'create-list': data = store.createList({ template: a.template, title: a.title, lang: a.lang }, who); break;
-                case 'edit-list': data = store.editList(a.list, { title: a.title, view: a.view, states: a.states, fields: a.fields }, who); break;
+                case 'edit-list': data = store.editList(a.list, { title: a.title, view: a.view, states: a.states, fields: a.fields }, who);
+                    if (a.view !== undefined && a.title === undefined && a.states === undefined && a.fields === undefined) data = { ...data, changed: 'view' };
+                    break;
                 case 'retype': data = store.retype(a.list, { template: a.template, lang: a.lang }, who); break;
                 case 'columns': {
                     /* Add or rename a column, keeping every other column (its id, its gate, its "done") as it is,
