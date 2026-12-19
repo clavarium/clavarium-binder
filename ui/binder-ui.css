@@ -702,3 +702,12 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-tcard.compact .binder-tcard-me { font-size: 9.5px; padding: 1px 5px; margin-bottom: 1px; }
 .binder-kin-me { display: flex; align-items: center; gap: .5rem; margin: 0 0 .4rem; }
 .binder-kin-me-hint { color: var(--binder-dim); font-size: .8125rem; }
+/* #645: the undo shows its time going (a bar), and never covers the end of the card: the page gets the room under it. */
+.binder-kin-undo { overflow: hidden; padding-bottom: .65rem; }
+.binder-kin-undo-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--binder-action); transform-origin: left; animation: binder-undo-time linear forwards; }
+@keyframes binder-undo-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* #645 (personas): in its row, where the finger was -- no longer a box floating over the card. */
+.binder-kin-undo { position: relative; left: auto; bottom: auto; transform: none; z-index: auto; max-width: none; margin: .35rem 0 0; box-shadow: none; grid-column: 1 / -1; }
+.binder-tree-back { display: none; position: absolute; top: .5rem; right: .5rem; z-index: 3; width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 1px solid var(--binder-line); background: color-mix(in srgb, var(--binder-bg) 72%, transparent); color: var(--binder-text); font-size: 1.25rem; line-height: 1; box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
+.binder-tree-vp[data-zoomed] .binder-tree-back { display: block; }
+
