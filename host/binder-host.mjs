@@ -188,6 +188,7 @@ export function say(op, data, list, people = []) {
             if (kind === 'other') return `Linked: #${a.id} ${a.title} is ${e.label} of #${b.id} ${b.title}${e.back ? `; ${b.title}'s side reads ${e.back}` : ''}.`;
             return `Linked: #${a.id} ${a.title} is ${kind === 'parent' ? 'a parent' : 'a child'} of #${b.id} ${b.title}${w ? ` (${w})` : ''}.`;
         }
+        case 'me': return data.card ? `#${data.card.id} ${data.card.title} is you in ${data.list.title}.` : `No card is you in ${data.list.title}.`;
         case 'unlink': return `Unlinked #${data.a.id} ${data.a.title} and #${data.b.id} ${data.b.title}.`;
         case 'date': return `#${data.card.id} ${data.card.title}: ${data.dates.length ? data.dates.map((d) => `${d.day} ${d.label}`).join('; ') : 'no key date'}.`;
         case 'detach': return 'Taken off.';
@@ -242,6 +243,7 @@ export function keeper(dir, { sides = () => [], now = () => Date.now(), people =
                 case 'attach': data = store.attach(a.id, { kind: a.kind, ref: a.ref, title: a.title }, who); break;
                 case 'link': data = store.link(a.list, { from: a.from, kind: a.kind, to: a.to, detail: a.detail, since: a.since, until: a.until, label: a.label, back: a.back }, who); break;
                 case 'unlink': data = store.unlink(a.list, { from: a.from, to: a.to }, who); break;
+                case 'me': data = store.me(a.list, { card: a.card }, who); break;
                 case 'date': data = store.date(a.list, { card: a.card, day: a.day, label: a.label, remove: !!a.remove }, who); break;
                 case 'detach': data = store.detach(a.id, a.what, who); break;
                 case 'archive': data = store.archive(a.id, !a.restore, who); break;

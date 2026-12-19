@@ -24,7 +24,7 @@
  * Built element by element: nothing a record holds is ever read as HTML.
  */
 
-export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'more-people', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'legend-again', 'legend-sibling', 'legend-married', 'legend-civil', 'legend-lines', 'friends-group', 'tree-style', 'style-compact', 'style-detailed', 'style-try', 'style-no', 'compact-offer', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
+export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'more-people', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'legend-again', 'legend-sibling', 'legend-married', 'legend-civil', 'legend-lines', 'friends-group', 'me-tag', 'is-me', 'not-me', 'me-private', 'tree-style', 'style-compact', 'style-detailed', 'style-try', 'style-no', 'compact-offer', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
     'lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
     'state', 'owners', 'due', 'notes', 'add-note', 'discuss', 'comment', 'suggested', 'archive-it', 'done-archive', 'drop-archive', 'attached', 'attach', 'history', 'archive', 'restore', 'delete', 'delete-sure', 'approved', 'settings',
     'states', 'fields', 'access', 'read', 'write', 'none', 'save', 'empty', 'archived', 'show-archived', 'gate', 'done', 'add-state', 'add-field',
@@ -1928,6 +1928,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const el = h('div', { class: `binder-tcard${focus ? ' focus' : ''}${big ? ' big' : ''}${compact ? ' compact' : ''}`, 'data-record': p.id ?? p.r.id, title: p.r.fields?.maiden ? `${p.r.title} (${p.r.fields.maiden})` : p.r.title },
             src ? h('img', { src, alt: '', class: 'binder-tcard-photo', loading: 'lazy' }) : null,
             h('span', { class: 'binder-tcard-text' },
+                (p.id ?? p.r.id) === meOf() ? h('span', { class: 'binder-tcard-me' }, w('me-tag')) : null,
                 h('b', { class: 'binder-tcard-name' }, p.r.title),
                 p.r.fields?.maiden && !compact ? h('i', { class: 'binder-tcard-maiden' }, `(${p.r.fields.maiden})`) : null,
                 life(p.r) ? h('span', { class: 'binder-tcard-life' }, life(p.r)) : null));
@@ -1948,8 +1949,13 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const centreOn = (pt) => { const vw = vp.clientWidth; const vh = vp.clientHeight; v.x = vw / 2 - pt.x * v.s; v.y = vh / 2 - pt.y * v.s;
             /* A big tree opens with the person's parents' generation whole at the top, and no empty band below. */
             let from = pt.y - 3 * box.CH; let own;
-            if (rows.length) { const tops = rows.map((y) => y - 24).sort((a, b) => a - b); own = tops.filter((y) => y <= pt.y).at(-1);
-                const t = tops.filter((y) => y < (own ?? -Infinity)).at(-1) ?? own;
+            /* A person on the last rows (a grandchild): the frame goes up a row at a time, never a slit with lines into nothing. */
+            const tall = () => Math.min(window.innerHeight * 0.72, 760);
+            let tops = [];
+            /* (A wide screen alone: narrower, the upper rows sit off to the side, the frame would open on an empty band.) */
+            const fill = (t, s) => (vw < 1000 || (H - t) * s + 12 >= tall() * 0.8 ? t : Math.min(t, tops.find((y) => (H - y) * s + 12 <= tall()) ?? t));
+            if (rows.length) { tops = rows.map((y) => y - 24).sort((a, b) => a - b); own = tops.filter((y) => y <= pt.y).at(-1);
+                const t = fill(tops.filter((y) => y < (own ?? -Infinity)).at(-1) ?? own, v.s);
                 if (t !== undefined) { from = t; v.y = 6 - t * v.s; const need = (H - t) * v.s + 12; if (need < vh) px(vp, 'height', need); } }
             /* The opening view shows the person, their parents and partner whole (their children too when they fit). */
             if (keep?.must.length) { const L = 8; const R = vw - 8;
@@ -1960,7 +1966,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 let near = false;
                 for (const list of [keep.core ?? [], keep.core?.slice(0, 1) ?? []]) if ((R - L) / (x1 - x0) < 0.55 && list.length) { [x0, x1] = span(list); near = true; }
                 const s1 = Math.max(0.55, Math.min(v.s, (R - L) / (x1 - x0)));
-                if (s1 !== v.s) { v.s = s1; if (rows.length && from !== undefined) { v.y = 6 - from * v.s; const need = (H - from) * v.s + 12; px(vp, 'height', Math.min(Math.max(need, 0), Math.min(window.innerHeight * 0.72, 760))); } }
+                if (s1 !== v.s) { v.s = s1; if (rows.length && from !== undefined) { from = fill(from, v.s); v.y = 6 - from * v.s; const need = (H - from) * v.s + 12; px(vp, 'height', Math.min(Math.max(need, 0), Math.min(window.innerHeight * 0.72, 760))); } }
                 v.x = L + (R - L - (x1 - x0) * v.s) / 2 - x0 * v.s;
                 /* Parents out of sight: their row is not opened empty; the frame starts just over the person's, lines going up. */
                 if (near && own !== undefined) { from = own - 40; v.y = 6 - from * v.s; px(vp, 'height', Math.min((H - from) * v.s + 12, Math.min(window.innerHeight * 0.72, 760))); }
@@ -2070,7 +2076,9 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         return { wrap, centreOn: (pt) => { if (v) centreOn(pt); } };
     }
     /* Who is in the middle (circle) or in sight first (a phone): the card last opened in this list, else the last changed. */
-    const focusOf = (records, ids) => (ids.includes(rel.focus) ? rel.focus : [...records].filter((r) => ids.includes(r.id)).sort((a, b) => String(b.changed ?? '').localeCompare(String(a.changed ?? '')))[0]?.id ?? null);
+    /* The tree opens on the person reading it, where the list knows their card; else on the card last changed. */
+    const meOf = () => ui.data?.list?.me ?? null;
+    const focusOf = (records, ids) => (ids.includes(rel.focus) ? rel.focus : ids.includes(meOf()) ? meOf() : [...records].filter((r) => ids.includes(r.id)).sort((a, b) => String(b.changed ?? '').localeCompare(String(a.changed ?? '')))[0]?.id ?? null);
     /* "Centre on…": a name typed, the people it matches; one picked goes in the middle. */
     function finder(records, ids, go) {
         const box2 = h('div', { class: 'binder-tree-find' });
@@ -2384,7 +2392,13 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         };
         const groups = new Map();
         for (const e of [...kin.links, ...kin.linkedFrom]) { const lb = e.label || '—'; if (!groups.has(lb)) groups.set(lb, []); groups.get(lb).push(e); }
-        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), undo,
+        /* "This is me": the reader says which card is them (for them alone). */
+        const mine = (ui.data?.list?.id === l.id ? ui.data.list.me : l.me) === r.id;
+        const setMe = (card) => void soft(ask('me', { list: l.id, ...(card ? { card } : {}) })).then(refresh);
+        const meRow = h('p', { class: 'binder-kin-me' },
+            h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': mine ? 'not-me' : 'is-me', 'aria-pressed': String(mine), onclick: () => setMe(mine ? null : r.id) }, w(mine ? 'not-me' : 'is-me')),
+            h('span', { class: 'binder-kin-me-hint' }, w('me-private')));
+        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), meRow, undo,
             row('parents', w('parents'), kin.parents),
             row('partners', w('partner'), kin.partners),
             row('children', w('children'), kin.children),

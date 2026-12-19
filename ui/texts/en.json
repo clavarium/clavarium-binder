@@ -230,5 +230,9 @@
   "style-no": "No thanks",
   "compact-offer": "A big tree: the Compact display shows more of it at once.",
   "legend-lines": "Key",
-  "friends-group": "Friends and others"
+  "friends-group": "Friends and others",
+  "me-tag": "Me",
+  "is-me": "This is me",
+  "not-me": "Not me",
+  "me-private": "Only you see this"
 }

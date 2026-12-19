@@ -1837,6 +1837,21 @@ test('the family tree, Compact: the same family in smaller boxes, nothing on one
     for (let i = 1; i < row.length; i++) assert.ok(row[i] - row[i - 1] >= TREE_COMPACT.CW, 'no box on another');
     assert.deepEqual(treeLayout(list, records, { focus: a }).people.map((p) => p.x), big.people.map((p) => p.x), 'Détaillé drawn the same after Compact');
 });
+test('family: "this is me" -- a person says which card is them; theirs alone, read back on the list, gone with the card', () => {
+    const k = keeper(tmp());
+    const { l, add } = family(k);
+    const a = add('Ash'); const b = add('Bea');
+    const OTHER = { id: 'person:other', kind: 'person', name: 'Other' };
+    k.store.grant?.(l.id, OTHER.id, 'read', ME);
+    assert.match(k.act('me', { list: l.id, card: a }, ME).text, /is you in Family/);
+    assert.equal(k.store.list(l.id, ME).list.me, a, 'read back on the list');
+    assert.equal(k.act('me', { list: l.id, card: a }, BOT).ok, false, 'only a person says who they are');
+    if (k.store.grant) assert.equal(k.store.list(l.id, OTHER).list.me, undefined, 'never who the others are');
+    assert.match(k.act('me', { list: l.id }, ME).text, /No card is you/);
+    assert.equal(k.store.list(l.id, ME).list.me, undefined);
+    k.act('me', { list: l.id, card: b }, ME); k.act('delete', { id: b }, ME);
+    assert.equal(k.store.list(l.id, ME).list.me, undefined, 'gone with its card');
+});
 test('the Relations view: offered on a People list alone; the tree drawn, a card opens on a tap, the list kept for a screen reader; a card\'s family rows', async () => {
     class Node { constructor() { this.childNodes = []; } append(...k) { for (const c of k) { c.parent = this; this.childNodes.push(c); } }
         replaceChildren(...k) { this.childNodes = []; this.append(...k); } remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this); }
@@ -1878,6 +1893,7 @@ test('the Relations view: offered on a People list alone; the tree drawn, a card
         await b2.open(c); await settle();
         assert.ok(all(root, (e) => e.attrs['data-kin'] === 'parents')[0].textContent.includes('Henri'));
         assert.ok(all(root, (e) => e.attrs['data-act'] === 'pick-partners').length, '+ Choose a person');
+        assert.ok(all(root, (e) => e.attrs['data-act'] === 'is-me').length, '"This is me" offered on a card');
         /* × takes a link away, and "Undo" gives it back as it was. */
         const off = all(root, (e) => e.attrs.class === 'binder-kin-off' && (e.attrs['aria-label'] ?? '').includes('Henri'))[0];
         assert.ok(off, 'a named × for Henri'); off.on.click(); await settle();

@@ -245,5 +245,9 @@
   "style-no": "Non merci",
   "compact-offer": "Grand arbre : l’affichage Compact le montre mieux en entier.",
   "legend-lines": "Légende",
-  "friends-group": "Amis et proches"
+  "friends-group": "Amis et proches",
+  "me-tag": "Moi",
+  "is-me": "C’est moi",
+  "not-me": "Ce n’est pas moi",
+  "me-private": "Visible par vous seul"
 }

@@ -307,7 +307,9 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
     const past = (list, stateId) => { const g = gateIndex(list); return g >= 0 && list.states.findIndex((x) => x.id === stateId) >= g; };
 
     /* What a list looks like to `who`. */
+    /* `me`: the card that is the person reading (theirs alone: never who the others are). */
     const shownList = (l, who) => ({ id: l.id, title: l.title, template: l.template, view: l.view, states: l.states, fields: l.fields, access: access(l, who),
+        ...(l.me?.[who?.id] && s.records[l.me[who.id]] ? { me: l.me[who.id] } : {}),
         ...(isPerson(who) ? { grants: l.access ?? {} } : {}), ...(l.archived ? { archived: true } : {}),
         count: Object.values(s.records).filter((r) => r.list === l.id && !r.archived && seesRecord(l, r, who)).length });
 
@@ -864,6 +866,20 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             save(); log(w, 'unlink', { record: A.id, list: list.id, change: { with: B.id } });
             return { a: brief(A), b: brief(B) };
         },
+        /* WHO I AM in a People list (19-12): a person says which card is them (none: taken back). Theirs alone, reading
+           is enough; the tree opens on it and marks it "Me" for them -- never for the others. */
+        me(given, { card } = {}, who) {
+            const w = whoOf(who);
+            if (!isPerson(w)) no('only a person says which card is them');
+            const list = listOf(given, w);
+            if (!hasFamily(list)) no(`${list.title} is not a list of people`);
+            const r = card ? cardIn(list, card, w) : null;
+            const me = { ...(list.me ?? {}) };
+            if (r) me[w.id] = r.id; else delete me[w.id];
+            if (Object.keys(me).length) list.me = me; else delete list.me;
+            save(); log(w, 'me', { list: list.id, change: { card: r?.id ?? null } });
+            return { list: { id: list.id, title: list.title }, card: r ? brief(r) : null };
+        },
         /* A card's key date added (a baptism, a move), or taken off (remove: its day, and its label when two share it). */
         date(given, { card, day, label, remove = false } = {}, who) {
             const w = whoOf(who);
@@ -889,6 +905,8 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
     function forget(id) {
         delete s.records[id];
         for (const r of Object.values(s.records)) r.attached = r.attached.filter((a) => !(a.kind === 'record' && a.ref === id));
+        /* No one is a card that is no more. */
+        for (const l of Object.values(s.lists)) if (l.me) { for (const [p, c] of Object.entries(l.me)) if (c === id) delete l.me[p]; if (!Object.keys(l.me).length) delete l.me; }
         /* Its links go with it: no card keeps a parent or a partner that is no more. */
         for (const r of Object.values(s.records)) for (const [k, v] of Object.entries(r.fields ?? {})) {
             if (!Array.isArray(v) || !v.some((x) => x?.id === id)) continue;
