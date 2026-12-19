@@ -33,10 +33,13 @@ export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'm
     'add-what', 'owner', 'attachment', 'tools', 'cover', 'agent-lists', 'agent-columns', 'agent-fields', 'remind-before', 'no-remind', 'days',
     'op-add', 'op-edit', 'op-move', 'op-note', 'op-edit-note', 'op-remove-note', 'op-attach', 'op-detach', 'op-archive', 'op-restore', 'op-delete',
     'matrix', 'to-place', 'q-do', 'q-plan', 'q-delegate', 'q-later', 'legend-size', 'legend-colour', 'recurrent', 'retype', 'retype-hint', 'retype-apply', 'no-repeat', 'repeat-free', 'open-card', 'fullscreen', 'fullscreen-exit',
-    'legend-me', 'legend-none', 'delegability', 'shortcuts', 'mx-all', 'mx-mine', 'mx-deleg', 'all-hidden', 'urgency', 'urgency-hand', 'urgency-auto', 'urgency-from', 'auto', 'mx-move', 'mx-moved', 'mx-moved-hand', 'undo', 'my-share', 'nobody-yet', 'delegable-to', 'late', 'due-soon', 'to-handle', 'pick-point', 'lvl-low', 'lvl-mid', 'lvl-high', 'q-do-why', 'q-plan-why', 'q-delegate-why', 'q-later-why', 'start', 'soon', 'mail-old', 'mail-ref-hint']);
+    'legend-me', 'legend-none', 'delegability', 'shortcuts', 'mx-all', 'mx-mine', 'mx-deleg', 'all-hidden', 'urgency', 'urgency-hand', 'urgency-auto', 'urgency-from', 'auto', 'mx-move', 'mx-moved', 'mx-moved-hand', 'undo', 'my-share', 'nobody-yet', 'delegable-to', 'late', 'due-soon', 'to-handle', 'pick-point', 'lvl-low', 'lvl-mid', 'lvl-high', 'q-do-why', 'q-plan-why', 'q-delegate-why', 'q-later-why', 'start', 'soon', 'mail-old', 'mail-ref-hint',
+    'binders-in-all', 'binders-n', 'binders-all', 'binders-recent', 'binders-find', 'binders-none', 'close']);
 const KINDS = ['message', 'file', 'asset', 'branch', 'commit', 'link', 'record', 'mail', 'event'];
 const ICON = { message: '💬', file: '📄', asset: '🗄', branch: '⑂', commit: '◉', link: '🔗', record: '▣', mail: '📧', event: '📅' };
 const TYPES = ['text', 'number', 'date', 'link', 'photo'];
+/* A view's sign beside its word: one line of views on a phone (19-12). */
+const VIEW_ICON = { list: '☰', columns: '▥', cards: '▦', matrix: '⊞', tree: '⚭' };
 const DESCRIPTION_MAX = 4000;
 
 /* WHAT A CARD SHOWS: what is set, and nothing about what is empty. These rules
@@ -103,6 +106,16 @@ export function facts(l, r, lang = 'en') {
 const THEMED = ['--binder-bg', '--binder-text', '--binder-dim', '--binder-line', '--binder-panel', '--binder-action', '--binder-radius'];
 function themed(clone, from) {
     try { const cs = getComputedStyle(from); for (const v of THEMED) { const x = cs.getPropertyValue(v); if (x) clone.style.setProperty(v, x.trim()); } } catch { /* the defaults */ }
+}
+/* THE BINDERS TO CHOOSE FROM (19-12, the owner: 5, 10, 20 of them on a phone): the sheet the title or « All ▾ » opens.
+   From 8 binders, a search and the three last opened (known ones only); then every binder, A to Z; a search keeps
+   the names that have it, accents and case aside, and hides the recent part. */
+const folded = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+export function binderChoices(lists, { recent = [], query = '', lang = 'en' } = {}) {
+    const many = lists.length >= 8; const q = folded(query);
+    const byId = new Map(lists.map((l) => [l.id, l]));
+    const all = lists.filter((l) => !q || folded(l.title).includes(q)).sort((a, b) => String(a.title).localeCompare(String(b.title), lang, { sensitivity: 'base' }));
+    return { search: many, recent: many && !q ? [...new Set(recent)].map((id) => byId.get(id)).filter(Boolean).slice(0, 3) : [], all };
 }
 /* A state's name as the binder view shows it, in the page's language (a list made in English says "Proposed";
    a French page says « Proposé »): for a host showing states outside the binder (a side panel). */
@@ -836,7 +849,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
 
     /* ---- the parts ---- */
     /* THE BINDERS, as binders: tabs with a binder's mark, the one shown joined to it below;
-     * on a narrow screen, one picker ("Binder: Batches ▾"). One binder alone: its title says it. */
+     * on a narrow screen, its title as a button that opens them all (a sheet). One binder alone: its title says it. */
     /* Another binder: the one before goes at once (no matrix of another under its tab), then the new one is read. */
     const pick = (id) => { ui.at = id; ui.view = null; ui.mode = 'list'; ui.record = null; ui.open = null; ui.from = null; if (ui.data?.list?.id !== id) ui.data = null; paint(); void refresh(); };
     const mark = () => h('span', { class: 'binder-mark', 'aria-hidden': 'true' });
@@ -914,8 +927,11 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const top = () => h('div', { class: 'binder-top', 'data-one': ui.lists.length === 1 ? '' : null },
         tabsDnd(h('div', { class: 'binder-tabs', role: 'tablist', 'aria-label': w('lists') }, ui.lists.map((l) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(l.id === ui.at), 'data-list': l.id,
             onclick: () => pick(l.id) }, mark(), h('span', { class: 'binder-tab-name' }, l.title), h('small', {}, String(l.count)))))),
-        h('label', { class: 'binder-picker' }, mark(), h('span', { class: 'binder-picker-word' }, w('binder')),
-            h('select', { 'aria-label': w('binder'), onchange: (e) => pick(e.target.value) }, ui.lists.map((l) => h('option', { value: l.id, selected: l.id === ui.at }, `${l.title} (${l.count})`)))),
+        /* Wide: « All ▾ » after the tabs; narrow: the binder's title is the button (19-12). Both open the one sheet. */
+        h('button', { type: 'button', class: 'binder-all', 'data-act': 'binders', 'aria-haspopup': 'dialog', 'aria-expanded': String(ui.open === 'binders'), 'aria-label': w('binders-n').replace('{n}', ui.lists.length), onclick: (e) => openSheet(e.currentTarget) }, `${w('binders-all')} ▾`),
+        h('button', { type: 'button', class: 'binder-switch', 'data-act': 'binders', 'aria-haspopup': 'dialog', 'aria-expanded': String(ui.open === 'binders'), onclick: (e) => openSheet(e.currentTarget) },
+            mark(), h('span', { class: 'binder-switch-text' }, h('small', {}, w('binders-in-all').replace('{n}', ui.lists.length)), h('b', {}, ui.lists.find((l) => l.id === ui.at)?.title ?? '')),
+            h('span', { class: 'binder-switch-chev', 'aria-hidden': 'true' }, '▾')),
         h('button', { type: 'button', class: 'binder-new-list', onclick: () => { ui.mode = 'new-list'; paint(); } }, `+ ${w('new-list')}`));
 
     /* The bar: the title, the views, "+ Card"; the rest behind "…". A filter on is
@@ -932,7 +948,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const chip = (k) => (ui[k] ? h('button', { type: 'button', class: 'binder-chip', 'aria-pressed': 'true', 'data-act': `off-${k}`, onclick: () => flip(k) }, w(k === 'mine' ? 'mine' : 'archived'), h('span', { 'aria-hidden': 'true' }, ' ×')) : null);
         return h('div', { class: 'binder-bar' },
             h('h2', {}, l.title), chip('mine'), chip('archived'),
-            h('div', { class: 'binder-seg', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : []), ...(canTree(l) ? ['tree'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, w(v === 'tree' ? 'relations' : v)))),
+            h('div', { class: 'binder-seg binder-seg-icons', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : []), ...(canTree(l) ? ['tree'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, h('span', { class: 'binder-seg-i', 'aria-hidden': 'true' }, VIEW_ICON[v]), h('span', {}, w(v === 'tree' ? 'relations' : v))))),
             l.access === 'write' && !ui.archived ? h('button', { type: 'button', class: 'binder-primary', 'data-act': 'new-item', onclick: () => { ui.mode = 'new-item'; paint(); } }, `+ ${w('new-item')}`) : null,
             h('div', { class: 'binder-pop' }, h('button', { type: 'button', class: 'binder-ghost binder-dots', 'data-act': 'tools', 'aria-haspopup': 'menu', 'aria-expanded': String(ui.open === 'tools'), 'aria-label': w('tools'), title: w('tools'),
                 onclick: () => { ui.open = ui.open === 'tools' ? null : 'tools'; paint(); } }, '…'), menu));
@@ -2478,19 +2494,82 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const s = scroller(); const was = s ? s.scrollTop : 0;
         box.replaceChildren(...parts);
         tell(s, was);
+        if (ui.at && ui.at !== recentAt) { recentAt = ui.at; remember(ui.at); }
+        syncSheet();
+    }
+
+    /* THE SHEET OF THE BINDERS (19-12): opened by the title (narrow) or « All ▾ » (wide); out of the binder's box (a
+       fixed layer over the page), kept across repaints (its search, its focus); a dialog: the focus kept in it,
+       Escape and « Close » close it, the page's Back too (its place said: 'binders'); the focus back on its button. */
+    const RECENT_KEY = 'binder-recent';
+    let recentAt = null; let sheet = null; let sheetFill = null; let sheetFrom = null;
+    const recentIds = () => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+    function remember(id) { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentIds().filter((x) => x !== id)].slice(0, 12))); } catch { /* not kept */ } }
+    function openSheet(from) { sheetFrom = from ?? null; ui.open = 'binders'; ui.sheetQ = ''; paint(); }
+    const closeSheet = () => { if (ui.open === 'binders') { ui.open = null; paint(); } };
+    function syncSheet() {
+        if (ui.open !== 'binders' || !ui.lists.length || !alive) {
+            if (!sheet) return;
+            sheet.remove(); sheet = null; sheetFill = null;
+            /* The focus back on the button that opened it (drawn again: the one in sight). */
+            const opener = [...box.querySelectorAll('[data-act="binders"]')].find((b) => b.getClientRects().length > 0);
+            (sheetFrom?.isConnected ? sheetFrom : opener)?.focus?.();
+            sheetFrom = null;
+            return;
+        }
+        if (!sheet) {
+            const id = `binder-sheet-${Math.random().toString(36).slice(2, 8)}`;
+            const title = h('h2', { id });
+            const find = h('input', { type: 'search', class: 'binder-sheet-find', placeholder: w('binders-find'), 'aria-label': w('binders-find'), autocomplete: 'off', spellcheck: 'false' });
+            find.addEventListener('input', () => { ui.sheetQ = find.value; sheetFill(); });
+            const body = h('div', { class: 'binder-sheet-body' });
+            const panel = h('div', { class: 'binder-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
+                h('div', { class: 'binder-sheet-grab', 'aria-hidden': 'true' }),
+                h('div', { class: 'binder-sheet-head' }, title, h('button', { type: 'button', class: 'binder-sheet-close', 'data-act': 'close-binders', onclick: closeSheet }, w('close'))),
+                find, body);
+            /* The focus kept inside; Escape closes it here, and goes no further (the page's own Escape stays out). */
+            panel.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeSheet(); return; }
+                if (e.key !== 'Tab') return;
+                const f = [...panel.querySelectorAll('button, input')].filter((x) => !x.disabled && x.getClientRects().length > 0);
+                if (!f.length) return;
+                if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+                else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+            });
+            sheet = h('div', { class: 'binder binder-sheet-wrap', 'data-theme': box.closest('[data-theme]')?.getAttribute('data-theme') ?? null },
+                h('div', { class: 'binder-sheet-shade', onclick: closeSheet }), panel);
+            themed(sheet, box);
+            sheetFill = () => {
+                const c = binderChoices(ui.lists, { recent: recentIds(), query: ui.sheetQ ?? '', lang });
+                title.textContent = w('binders-n').replace('{n}', ui.lists.length);
+                find.hidden = !c.search;
+                const item = (l) => h('button', { type: 'button', class: 'binder-sheet-item', 'data-list': l.id, 'aria-current': l.id === ui.at ? 'true' : null, onclick: () => pick(l.id) },
+                    mark(), h('span', { class: 'binder-sheet-name' }, l.title), h('small', {}, String(l.count ?? '')));
+                const sec = (t) => h('div', { class: 'binder-sheet-sec' }, t);
+                body.replaceChildren(...(c.recent.length ? [sec(w('binders-recent')), ...c.recent.map(item), sec(w('binders-all'))] : []),
+                    ...(c.all.length ? c.all.map(item) : [h('p', { class: 'binder-dim binder-sheet-none' }, w('binders-none'))]));
+            };
+            sheetFill();
+            document.body.append(sheet);
+            /* The search takes the focus with a mouse; on a touch screen the binder shown does (no keyboard sprung on the person). */
+            const fine = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
+            (find.hidden || !fine ? body.querySelector('[aria-current="true"]') ?? body.querySelector('button') : find)?.focus?.();
+            return;
+        }
+        sheetFill();
     }
 
     /* WHERE IT IS, said to the page when a person went elsewhere (a card, a binder, its
      * settings), and only then: the page keeps it (its Back, its address). Going to a card
      * puts it in sight from its top; back on the list, the list is where it was. */
-    const here = () => ({ list: ui.at, card: ui.mode === 'record' && ui.record ? ui.record.record.id : null, page: ui.mode === 'record' && ui.record ? 'card' : ui.mode === 'settings' ? 'settings' : 'list', from: ui.mode === 'record' ? ui.from : null });
+    const here = () => ({ list: ui.at, card: ui.mode === 'record' && ui.record ? ui.record.record.id : null, page: ui.open === 'binders' && ui.mode === 'list' ? 'binders' : ui.mode === 'record' && ui.record ? 'card' : ui.mode === 'settings' ? 'settings' : 'list', from: ui.mode === 'record' ? ui.from : null });
     const keyOf = (p) => `${p.list}|${p.page}|${p.card ?? ''}`;
     let told = null;
     function tell(s, scrolled) {
         const p = here(); const key = keyOf(p);
         const was = told; told = key;
         const from = was?.split('|')[1];
-        if (s && from === 'list' && p.page !== 'list') {
+        if (s && from === 'list' && p.page !== 'list' && p.page !== 'binders') {
             listTop = scrolled;
             /* Its top in sight: the box that scrolls, moved by what is above the view. */
             const above = box.getBoundingClientRect().top - (s === document.scrollingElement ? 0 : s.getBoundingClientRect().top);
@@ -2510,7 +2589,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const menus = ['states', 'tools'];
     const closeDots = () => { for (const o of document.querySelectorAll('.binder-dot-wrap.open')) o.classList.remove('open'); matrixTrailClear?.(); matrixSideClear?.(); };
     const away = (e) => { if (menus.includes(ui.open) && !e.target?.closest?.('.binder-pop')) { ui.open = null; paint(); } if (!e.target?.closest?.('.binder-dot-wrap, .binder-side')) closeDots(); };
-    const escape = (e) => { if (e.key === 'Escape') { if (menus.includes(ui.open)) { ui.open = null; paint(); } closeDots(); matrixLeave?.(); } };
+    const escape = (e) => { if (e.key === 'Escape') { if (ui.open === 'binders') { ui.open = null; paint(); return; } if (menus.includes(ui.open)) { ui.open = null; paint(); } closeDots(); matrixLeave?.(); } };
     /* tap-ok: a press outside closes it (16-12). */
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', escape);
@@ -2546,6 +2625,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         if (!alive) return false;
         quiet = true;
         try {
+            if (ui.open === 'binders') { ui.open = null; }
             if (p.card) return await openRecord(p.card);
             if (p.list && ui.lists.some((l) => l.id === p.list) && p.list !== ui.at) { ui.at = p.list; ui.view = null; }
             if (ui.mode !== 'list' || ui.record) { leave(); ui.from = null; ui.record = null; ui.mode = 'list'; }
@@ -2553,5 +2633,5 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             return true;
         } finally { quiet = false; }
     }
-    return { refresh, open: openRecord, go, back, get place() { return here(); }, destroy() { alive = false; untaps(); document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', escape); box.remove(); }, get state() { return { at: ui.at, mode: ui.mode } } };
+    return { refresh, open: openRecord, go, back, get place() { return here(); }, destroy() { alive = false; untaps(); sheet?.remove(); sheet = null; document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', escape); box.remove(); }, get state() { return { at: ui.at, mode: ui.mode } } };
 }
