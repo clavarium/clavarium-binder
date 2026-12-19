@@ -429,7 +429,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
                    person's -- still only added and renamed, never removed or retyped (agentFieldsOk). */
                 const mine = (() => { try { return listOf(given, w, 'write').by === w.id; } catch { return false; } })();
                 /* The view a list opens in is not its shape (18-12): an agent sets it where it may write (binder view). */
-                if (fields !== undefined && !set.agentFields && !mine) no('a person has not allowed an agent to change the fields or the view -- reserved to a person, who may allow it (Clavarium: Settings > Binders, "fields an agent may change"); ask them, or ask them to add it');
+                if ((fields !== undefined || view !== undefined) && !set.agentFields && !mine) no('a person has not allowed an agent to change the fields or the view -- reserved to a person, who may allow it (Clavarium: Settings > Binders, "fields an agent may change"); ask them, or ask them to add it');
                 if (states !== undefined && !set.agentColumns) no('a person turned off the columns an agent may change');
                 if (title === undefined && view === undefined && fields === undefined && states === undefined) no('say what to change');
             }

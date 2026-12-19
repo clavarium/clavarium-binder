@@ -767,8 +767,8 @@ test('an agent reshapes a list (fields, view, type) only when a person turns age
     /* Off by default: the agent is refused. */
     assert.throws(() => s.retype(l.id, { template: 'priorities' }, BOT), /not allowed an agent to change a list type/);
     assert.throws(() => s.editList(l.id, { fields: [{ name: 'Note', type: 'number' }] }, BOT), /not allowed an agent to change the fields or the view/);
-    /* The view it opens in is not its shape (18-12: binder view LIST tree): an agent that may write sets it. */
-    assert.equal(s.editList(l.id, { view: 'cards' }, BOT).view, 'cards');
+    /* The view it opens in is everyone's (19-12): the same right as its fields, never looser. */
+    assert.throws(() => s.editList(l.id, { view: 'cards' }, BOT), /not allowed an agent to change the fields or the view/);
     /* A person turns it on. */
     s.editSettings({ agentFields: true }, ME);
     assert.equal(s.settings(BOT).agentFields, true);
@@ -1715,7 +1715,15 @@ test('family: the commands and the MCP tools say it in words (link, unlink, date
     const k = keeper(tmp());
     const { l } = family(k);
     k.store.grant(l.id, BOT.id, 'write', ME);
-    assert.equal(k.act(...read(['view', l.id, 'tree']), BOT).text, 'Family now opens in its tree view.', 'an agent sets the view, not the shape');
+    /* The view opens for everyone: an agent needs the right to change a list's settings, as before (19-12). */
+    assert.match(k.act(...read(['view', l.id, 'tree']), BOT).text, /has not allowed an agent to change the fields or the view/, 'off by default: refused');
+    const ro = { id: 'agent:reader', kind: 'agent', name: 'Reader' };
+    k.store.grant(l.id, ro.id, 'read', ME);
+    k.store.editSettings({ agentFields: true }, ME);
+    assert.equal(k.act(...read(['view', l.id, 'tree']), BOT).text, 'Family now opens in its tree view.', 'allowed by a person: set');
+    assert.doesNotMatch(String(k.act(...read(['view', l.id, 'cards']), ro).text), /now opens in/, 'a read-only agent: refused');
+    assert.equal(k.act('show', { list: l.id }, ME).data.list.view, 'tree', 'the view as it was');
+    k.store.editSettings({ agentFields: false }, ME);
     assert.match(k.act('edit-list', { list: l.id, fields: [] }, BOT).text, /has not allowed an agent to change the fields/);
     assert.match(k.act('show', { list: l.id }, ME).text, /binder link LIST A KIND B -- A is B's KIND/);
 });

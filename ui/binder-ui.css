@@ -541,15 +541,15 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
    person. Light and dark from the same variables. */
 .binder {
   --bt-paper: #fbf8f1; --bt-band: #f1ebdc; --bt-card: #ffffff; --bt-ink: #1f2a44; --bt-sub: #5a6170; --bt-line: #8c8270; --bt-gold: #8a6624; --bt-gen: #857a62;
-  --bt-l1: #3e6b5a; --bt-l2: #4f6d9a; --bt-l3: #8a4f6d; --bt-l4: #b0603e; --bt-l5: #9a3d3d; --bt-l6: #6a5a9e;
+  --bt-l1: #3e6b5a; --bt-l2: #4f6d9a; --bt-l3: #8a8a1e; --bt-l4: #d07a1a; --bt-l5: #b8327a; --bt-l6: #6a5a9e;
   --bt-serif: Spectral, "Iowan Old Style", Georgia, "Times New Roman", serif;
 }
 @media (prefers-color-scheme: dark) {
   .binder:not([data-theme="light"]) { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #8f8775; --bt-gold: #d8b56a; --bt-gen: #a89f88;
-    --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c98aac; --bt-l4: #e0916c; --bt-l5: #e08585; --bt-l6: #a99ae0; }
+    --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
 }
 .binder[data-theme="dark"] { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #8f8775; --bt-gold: #d8b56a; --bt-gen: #a89f88;
-  --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c98aac; --bt-l4: #e0916c; --bt-l5: #e08585; --bt-l6: #a99ae0; }
+  --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
 .binder-relations { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
 .binder-tree-mode { align-self: flex-start; }
 .binder-tree { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
@@ -652,11 +652,18 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-dates-add { flex-wrap: wrap; }
 .binder-dates-add input { flex: 1 1 13rem; min-width: 0; }
 /* Round 4: the generation strip on the edge, opaque, cards slide under it; undo within thumb reach; the date hint whole. */
-.binder-tree-gens { right: auto; width: 3.4rem; background: var(--bt-paper); border-right: 1px solid var(--bt-line); z-index: 2; }
+.binder-tree-gens { right: auto; width: 4.6rem; background: var(--bt-paper); border-right: 1px solid var(--bt-line); z-index: 2; }
 .binder-tree-gens[hidden] { display: none; }
-.binder-tree-gens .binder-tree-gen { left: 0 !important; width: 3.4rem; text-align: center; align-items: center; background: none; font-size: 13px; padding: 0; }
+.binder-tree-gens .binder-tree-gen { left: 0 !important; width: 4.6rem; text-align: center; align-items: center; background: none; font-size: 13px; padding: 0; }
 .binder-tree-gens .binder-tree-gen small { font-size: 11px; line-height: 1.15; white-space: normal; }
 .binder-kin-undo { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 60; margin: 0; padding: .5rem .8rem; max-width: calc(100vw - 2rem);
   box-shadow: 0 4px 18px rgb(0 0 0 / .18); border: 1px solid var(--binder-line); background: var(--binder-bg); }
 .binder-row.binder-edit.binder-dates-add { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; }
 @media (max-width: 560px) { .binder-row.binder-edit.binder-dates-add { grid-template-columns: minmax(0, 1fr) auto; } .binder-dates-add > input:first-child { grid-column: 1 / -1; } }
+/* Round 6: on a phone the zoom buttons sit under the frame, never on a card; the circle's filters on one sliding row. */
+@media (max-width: 560px) {
+  .binder-tree-tools { position: static; flex-direction: row; justify-content: flex-end; margin-top: .4rem; }
+  .binder-tree-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .2rem; }
+  .binder-tree-chips .binder-chip { flex: none; }
+}
+@media (max-width: 560px) { .binder-tree-chips { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 2rem; } }
