@@ -1854,7 +1854,8 @@ test('the Relations view: offered on a People list alone; the tree drawn, a card
     try {
         const k = keeper(tmp());
         const { l, add, link } = family(k);
-        const a = add('Henri', { born: '1921' }); const b = add('Lucie'); const c = add('Paul'); add('Rose');
+        const a = add('Henri', { born: '1921' }); const b = add('Lucie'); const c = add('Paul'); add('Rose'); const g = add('Gil');
+        link({ from: g, kind: 'other', to: a, label: 'neighbour' });
         link({ from: a, kind: 'partner', to: b, detail: 'married' }); link({ from: a, kind: 'parent', to: c }); link({ from: b, kind: 'parent', to: c });
         k.act('create-list', { template: 'development' }, ME);
         const root = new El('div');
@@ -1868,6 +1869,10 @@ test('the Relations view: offered on a People list alone; the tree drawn, a card
         assert.ok(cards.find((e) => e.attrs['data-record'] === a).textContent.includes('° 1921'));
         assert.ok(all(root, (e) => (e.attrs.class ?? '') === 'binder-tree-outline').length, 'the tree as a list');
         assert.ok(all(root, (e) => (e.attrs.class ?? '').includes('binder-unplaced-chip')).some((e) => e.textContent === 'Rose'), 'not placed yet: Rose');
+        /* A neighbour is no relative waiting for a place: in the friends' group, under what they are. */
+        const friends = all(root, (e) => (e.attrs.class ?? '').includes('binder-tree-friends'))[0];
+        assert.ok(friends && friends.textContent.includes('Neighbour') && friends.textContent.includes('Gil'));
+        assert.ok(!all(root, (e) => (e.attrs.class ?? '').includes('binder-unplaced binder-tree-aside'))[0].textContent.includes('Gil'), 'not among the not placed');
         assert.ok(all(root, (e) => e.attrs['data-mode'] === 'circle').length, 'the circle, a toggle away');
         /* A card's family: rows, a way to choose a person. */
         await b2.open(c); await settle();

@@ -686,3 +686,14 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-tree-key[open] summary::before { content: "▾"; }
 .binder-tree-key summary { align-self: flex-start; width: fit-content; padding: 0 .9rem; border: 1px solid var(--binder-line); border-radius: 999px; color: var(--binder-text); background: var(--binder-bg); }
 .binder-tree-key[open] summary { min-height: 2.25rem; }
+/* Friends apart from the tree: folded on a phone, a row per kind (Voisin, Ami). */
+.binder-tree-friends { border-top: 1px solid var(--binder-line); padding-top: .6rem; }
+.binder-tree-friends summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .35rem; width: fit-content; min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--binder-line); border-radius: 999px; font-size: .9rem; color: var(--binder-text); }
+.binder-tree-friends summary::-webkit-details-marker { display: none; }
+.binder-tree-friends summary::before { content: "▸"; font-size: .8em; }
+.binder-tree-friends[open] summary::before { content: "▾"; }
+.binder-tree-friends[open] summary { margin-bottom: .5rem; }
+.binder-friends-row { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: .3rem .7rem; align-items: center; padding: .2rem 0; }
+@container (max-width: 34rem) { .binder-friends-row { grid-template-columns: 1fr; } }
+.binder-friends-row { align-items: start; }
+.binder-friends-row .binder-kin-name { color: var(--binder-text); font-weight: 600; padding-top: .55rem; }

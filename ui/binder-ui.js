@@ -24,7 +24,7 @@
  * Built element by element: nothing a record holds is ever read as HTML.
  */
 
-export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'more-people', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'legend-again', 'legend-sibling', 'legend-married', 'legend-civil', 'legend-lines', 'tree-style', 'style-compact', 'style-detailed', 'style-try', 'style-no', 'compact-offer', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
+export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'more-people', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'legend-again', 'legend-sibling', 'legend-married', 'legend-civil', 'legend-lines', 'friends-group', 'tree-style', 'style-compact', 'style-detailed', 'style-try', 'style-no', 'compact-offer', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
     'lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
     'state', 'owners', 'due', 'notes', 'add-note', 'discuss', 'comment', 'suggested', 'archive-it', 'done-archive', 'drop-archive', 'attached', 'attach', 'history', 'archive', 'restore', 'delete', 'delete-sure', 'approved', 'settings',
     'states', 'fields', 'access', 'read', 'write', 'none', 'save', 'empty', 'archived', 'show-archived', 'gate', 'done', 'add-state', 'add-field',
@@ -2237,13 +2237,23 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         /* On a phone the key is folded (a tap opens it): the tree first. */
         const legend = shown.length ? h('details', { class: 'binder-tree-key', ...((globalThis.innerWidth ?? 1000) >= 600 ? { open: '' } : {}) },
             h('summary', {}, w('legend-lines')), h('p', { class: 'binder-tree-legend' }, shown.map(key))) : null;
-        const aside = t.unplaced.length ? h('section', { class: 'binder-unplaced binder-tree-aside' }, h('h3', {}, `${w('not-placed')} · ${t.unplaced.length}`),
-            h('div', { class: 'binder-unplaced-row' }, t.unplaced.map((r) => h('button', { type: 'button', class: 'binder-chip binder-unplaced-chip', onclick: () => open(r) }, r.title))),
+        /* FRIENDS APART (19-12): someone outside the tree with a link (a friend, a neighbour) is not a relative waiting
+           for a place: their own group, by what they are, folded on a phone; only the others are "not placed yet". */
+        const chip = (r) => h('button', { type: 'button', class: 'binder-chip binder-unplaced-chip', onclick: () => open(r) }, r.title);
+        const byLabel = new Map(); const lone = [];
+        for (const r of t.unplaced) { const lb = kin0.get(r.id)?.links.find((e) => e.label)?.label ?? (kin0.get(r.id)?.links.length ? '—' : null);
+            if (lb === null) lone.push(r); else { const key2 = cap(lb); if (!byLabel.has(key2)) byLabel.set(key2, []); byLabel.get(key2).push(r); } }
+        const friendsN = t.unplaced.length - lone.length;
+        const friends = friendsN ? h('details', { class: 'binder-tree-friends binder-tree-aside', ...((globalThis.innerWidth ?? 1000) >= 600 ? { open: '' } : {}) },
+            h('summary', {}, `${w('friends-group')} · ${friendsN}`),
+            [...byLabel].map(([lb, list]) => h('div', { class: 'binder-friends-row' }, h('span', { class: 'binder-kin-name' }, lb), h('div', { class: 'binder-unplaced-row' }, list.map(chip))))) : null;
+        const aside = lone.length ? h('section', { class: 'binder-unplaced binder-tree-aside' }, h('h3', {}, `${w('not-placed')} · ${lone.length}`),
+            h('div', { class: 'binder-unplaced-row' }, lone.map(chip)),
             h('p', { class: 'binder-dim binder-small' }, w('not-placed-hint'))) : null;
         if (!t.people.length) return h('div', { class: 'binder-tree' }, h('p', { class: 'binder-tree-empty' }, w('tree-empty')), aside);
         return h('div', { class: 'binder-tree' }, top2(big ? finder(records, ids, (id) => { rel.focus = id; rel.view = null; paint(); }) : null),
             big && fp ? h('p', { class: 'binder-tree-centre' }, `${w('centred-on')} `, h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(fp.r) }, fp.r.title)) : null,
-            cv.wrap, offer, legend, outline(l, t), aside);
+            cv.wrap, offer, legend, outline(l, t), friends, aside);
     }
     const groupName = (g) => cap(g.startsWith('label:') ? g.slice(6) : w(g === 'partners' ? 'partner' : g));
     function asCircle(l, records) {
