@@ -668,11 +668,18 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
   .binder-tree-chips .binder-chip { flex: none; }
 }
 @media (max-width: 560px) { .binder-tree-chips { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 2rem; } }
-/* Parents out of sight on a narrow screen: a tag on their side at the top edge (a tap brings them in sight). */
-.binder-tree-away { position: absolute; z-index: 3; display: flex; gap: .3rem; align-items: center; white-space: nowrap;
-    font: inherit; font-size: .76rem; padding: .2rem .45rem; border-radius: 12px; border: 1px solid var(--bt-line);
-    background: var(--bt-card); color: var(--bt-ink); cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
-.binder-tree-away .who { display: flex; flex-direction: column; min-width: 0; text-align: start; line-height: 1.2; }
-.binder-tree-away .who span { white-space: normal; overflow-wrap: anywhere; }
-.binder-tree-away .who span + span { border-top: 1px solid var(--bt-line); margin-top: .2rem; padding-top: .2rem; }
-.binder-tree-away:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+/* Kin out of sight: named in a bar above the frame (parents) or under it (children), in the cards' type; an arrow says where. */
+.binder-tree-hints { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.binder-tree-hints:empty { display: none; }
+.binder-tree-hints.above { margin-bottom: .3rem; }
+.binder-tree-hints.below { margin-top: .3rem; }
+.binder .binder-tree-hint { display: inline-flex; align-items: baseline; gap: .35rem; max-width: 100%; text-align: start; font-family: var(--bt-serif); font-weight: 600; line-height: 1.3; color: var(--bt-ink);
+    background: var(--bt-card); border: 1px solid var(--bt-line); border-radius: 8px; padding: .15rem .5rem; cursor: pointer; transition: opacity .2s; }
+.binder .binder-tree-hint.r { margin-left: auto; }
+.binder-tree-hint .arr { font: 600 13px/1 system-ui, sans-serif; color: var(--bt-gold); }
+.binder-tree-hint .lbl { font-weight: 400; font-style: italic; color: var(--bt-gold); white-space: nowrap; }
+.binder-tree-hint .who { white-space: normal; overflow-wrap: anywhere; }
+.binder-tree-hint[data-seen] { opacity: 0; pointer-events: none; }
+.binder-tree-hint:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+/* The zoom buttons under the frame on every screen (19-12): they cover no card. */
+.binder-tree-tools { position: static; flex-direction: row; justify-content: flex-end; margin-top: .4rem; }

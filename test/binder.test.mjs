@@ -1728,7 +1728,11 @@ test('family: the commands and the MCP tools say it in words (link, unlink, date
     assert.match(k.act('show', { list: l.id }, ME).text, /binder link LIST A KIND B -- A is B's KIND/);
 });
 test('the family tree: generations down, couples side by side, children under them in birth order; the rest not placed', async () => {
-    const { treeLayout, circleLayout, lifeOf, yearOf, TREE } = await import('../ui/binder-ui.js');
+    const { treeLayout, circleLayout, lifeOf, yearOf, familyName, TREE } = await import('../ui/binder-ui.js');
+    /* A family line's name: the surname, never a note written in the title. */
+    assert.deepEqual(['Ann Smith (baker)', 'Ann Smith « Granny »', 'Tom, neighbour in Leeds', 'ME Ann (Mum)', 'Ann and Paul Smith', 'Ann and Paul (shop), Leeds', 'Ann', 'Paul Smith (the younger)'].map((t) => familyName({ title: t, fields: {} })),
+        ['Smith', 'Smith', '', '', 'Smith', '', '', 'Smith']);
+    assert.equal(familyName({ title: 'Ann Smith', fields: { maiden: 'Jones' } }), 'Jones', 'the birth name first');
     const k = keeper(tmp());
     const { l, add, link } = family(k);
     const a = add('Henri', { born: '1921', died: '1998' }); const b = add('Lucie', { born: 'about 1925' });
@@ -1746,7 +1750,7 @@ test('the family tree: generations down, couples side by side, children under th
     assert.equal(Math.abs(at[c].x - at[e].x), TREE.CW + TREE.CG, 'a couple side by side');
     assert.ok(t.couples.every((x) => x.adjacent));
     assert.deepEqual(t.families.find((x) => x.parents.includes(c)).children, [{ id: f, detail: 'step' }]);
-    assert.equal(lifeOf(at[a].r), '° 1921 – † 1998'); assert.equal(lifeOf(at[c].r), '° 1952'); assert.equal(lifeOf({ fields: {} }), '° ?');
+    assert.equal(lifeOf(at[a].r), '° 1921 – † 1998'); assert.equal(lifeOf(at[c].r), '° 1952'); assert.equal(lifeOf({ fields: {} }), '', 'nothing known, nothing written'); assert.equal(lifeOf({ fields: { died: '1917' } }), '° ? – † 1917');
     assert.equal(yearOf('about 1925', { 'about-short': 'v.' }), 'v. 1925');
     const cir = circleLayout(k.store.list(l.id, ME).list, k.store.list(l.id, ME).records, c);
     assert.deepEqual(cir.groups.map((g) => [g.group, g.count]), [['parents', 2], ['partners', 1], ['children', 1], ['siblings', 1]]);
