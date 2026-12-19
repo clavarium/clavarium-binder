@@ -160,8 +160,6 @@
   "relations": "Relations",
   "layout-family": "Family",
   "layout-circle": "Circle",
-  "generation": "Generation",
-  "generation-short": "Gen.",
   "zoom-in": "Zoom in",
   "zoom-out": "Zoom out",
   "zoom-fit": "Whole tree",
@@ -215,11 +213,14 @@
   "about-short": "c.",
   "before-short": "bef.",
   "after-short": "aft.",
-  "lines": "Family lines",
   "centred-on": "Centred on",
   "parents-of": "{name}'s parents",
   "children-of": "{name}'s children",
   "more-people": "{n} others",
   "unlinked": "Link removed",
-  "date-hint": "e.g. 1950, about 1850, 1956-06-02"
+  "date-hint": "e.g. 1950, about 1850, 1956-06-02",
+  "legend-again": "Remarriage",
+  "legend-sibling": "Siblings, parents unknown",
+  "legend-married": "Married",
+  "legend-civil": "Civil union"
 }

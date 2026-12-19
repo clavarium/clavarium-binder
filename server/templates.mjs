@@ -66,7 +66,8 @@ export const TEMPLATES = {
            from their parents); a partner link may carry its wedding day. A tree view draws them. */
         fields: [['photo', T('Photo', 'Photo'), 'photo'], ['born', T('Born', 'Naissance'), 'date'], ['died', T('Died', 'Décès'), 'date'], ['place', T('Place', 'Lieu'), 'text'],
             ['maiden', T('Birth name', 'Nom de naissance'), 'text'],
-            ['parents', T('Parents', 'Parents'), 'relation'], ['partners', T('Partner', 'Conjoint'), 'relation'], ['links', T('Other links', 'Autres liens'), 'relation'],
+            ['parents', T('Parents', 'Parents'), 'relation'], ['partners', T('Partner', 'Conjoint'), 'relation'],
+            ['siblings', T('Brothers and sisters', 'Frères et sœurs'), 'relation'], ['links', T('Other links', 'Autres liens'), 'relation'],
             ['dates', T('Key dates', 'Dates clés'), 'dates']],
     },
     roadmap: {

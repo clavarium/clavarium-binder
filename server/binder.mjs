@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.1.72-next.3';
+export const VERSION = '0.1.72-next.4';
 export const FOLDER = '.binder';
 /* How long an ask waits for its answer. The keeper answers within a second or two. */
 export const WAIT_MS = 45_000;
@@ -264,15 +264,15 @@ export const VERBS = {
     },
     link: {
         usage: ['binder link LIST A KIND B [--detail D] [--from DAY] [--to DAY] [--label L] [--back L]'],
-        short: 'family: A is B\'s parent, child, partner, or other (--label friend); A and B by number or name',
+        short: 'family: A is B\'s parent, child, partner, sibling, or other (--label friend); A and B by number or name',
         notes: ['--detail: adoptive|step for a parent; married|civil|partner for a partner. --from/--to: a partner\'s wedding, divorce', 'other: --label godparent (--back godchild, what B\'s side reads); a name for several cards is refused with their numbers: ask which one'],
-        text: 'Link two cards of a People list, "A is B\'s KIND": parent (child is the same, the other way), partner, or other with a short label (friend, godparent, guardian; --back for the other side, godchild). A card by its number (#12) or its name; a name for several cards is refused with the candidates (number, name, born): ask the person which one, then give the number; a name for none: add the card first. Linked again, the same two: its detail and dates change. --detail: biological, adoptive or step for a parent; married, civil or partner for a partner, with --from and --to (a wedding, a divorce). Days: 1921-03-04, 1921-03, 1921, about 1850, before 1900, after 1850. Children and brothers and sisters are read from the parents. The page draws the family as a tree.',
+        text: 'Link two cards of a People list, "A is B\'s KIND": parent (child is the same, the other way), partner, sibling (a brother or sister whose parents are not known: else give them their parents), or other with a short label (friend, godparent, guardian; --back for the other side, godchild). A card by its number (#12) or its name; a name for several cards is refused with the candidates (number, name, born): ask the person which one, then give the number; a name for none: add the card first. Linked again, the same two: its detail and dates change. --detail: biological, adoptive or step for a parent; married, civil or partner for a partner, with --from and --to (a wedding, a divorce). Days: 1921-03-04, 1921-03, 1921, about 1850, before 1900, after 1850. Children and brothers and sisters are read from the parents; sibling is only for those whose parents are not in the list. The page draws the family as a tree.',
         options: { '--detail': 'value', '--from': 'value', '--to': 'value', '--label': 'value', '--back': 'value' }, tool: 'link',
     },
     unlink: {
         usage: ['binder unlink LIST A B'],
         short: 'take off every link between two cards (by number or name)',
-        text: 'Take off every link between two cards of a list (parent, partner, other), both ways.',
+        text: 'Take off every link between two cards of a list (parent, partner, sibling, other), both ways.',
         options: {}, tool: 'unlink',
     },
     date: {
@@ -320,7 +320,7 @@ export const TOOLS = [
     tool('archive', { type: 'object', properties: { id: { type: 'string' }, restore: { type: 'boolean' } }, required: ['id'] }),
     tool('columns', { type: 'object', properties: { list: S('its name or id'), add: S('the name of a column to add'), after: S('with add: the column it comes after'), before: S('with add: the column it comes before'), rename: S('the column to rename (its name)'), to: S('with rename: its new name') }, required: ['list'] }),
     tool('view', { type: 'object', properties: { list: S('its name or id'), view: { type: 'string', enum: ['list', 'columns', 'cards', 'matrix', 'tree'] } }, required: ['list', 'view'] }),
-    tool('link', { type: 'object', properties: { list: S('its name or id'), from: S('A: a card number (#12) or a name'), kind: { type: 'string', enum: ['parent', 'child', 'partner', 'other'], description: 'A is B\'s KIND' }, to: S('B: a card number or a name'), detail: S('a parent: biological, adoptive, step; a partner: married, civil, partner; "none" clears'), from_day: S('a partner link: since (a wedding): 1985-06-01, 1985, about 1985'), to_day: S('a partner link: until (a divorce, a death)'), label: S('kind other: what A is to B, a few words (friend, godparent)'), back: S('kind other: what B is to A, when it differs (godchild)') }, required: ['list', 'from', 'kind', 'to'] }),
+    tool('link', { type: 'object', properties: { list: S('its name or id'), from: S('A: a card number (#12) or a name'), kind: { type: 'string', enum: ['parent', 'child', 'partner', 'sibling', 'other'], description: 'A is B\'s KIND' }, to: S('B: a card number or a name'), detail: S('a parent: biological, adoptive, step; a partner: married, civil, partner; "none" clears'), from_day: S('a partner link: since (a wedding): 1985-06-01, 1985, about 1985'), to_day: S('a partner link: until (a divorce, a death)'), label: S('kind other: what A is to B, a few words (friend, godparent)'), back: S('kind other: what B is to A, when it differs (godchild)') }, required: ['list', 'from', 'kind', 'to'] }),
     tool('unlink', { type: 'object', properties: { list: S('its name or id'), from: S('a card number or a name'), to: S('a card number or a name') }, required: ['list', 'from', 'to'] }),
     tool('date', { type: 'object', properties: { list: S('its name or id'), card: S('a card number or a name'), day: S('1956-06-02, 1956-06, 1956, about 1850, before 1900'), label: S('what happened, a few words (Baptism, Moved to Lyon)'), remove: { type: 'boolean', description: 'take the date of that day off instead' } }, required: ['list', 'card', 'day'] }),
     tool('field', { type: 'object', properties: { list: S('its name or id'), add: S('the name of a field to add'), type: { type: 'string', enum: FIELD_TYPES.split(', '), description: 'with add; text by default' }, remove: S('the name of a field to remove (a person only)') }, required: ['list'] }),

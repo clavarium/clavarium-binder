@@ -175,8 +175,6 @@
   "relations": "Relations",
   "layout-family": "Famille",
   "layout-circle": "Cercle",
-  "generation": "Génération",
-  "generation-short": "Gén.",
   "zoom-in": "Agrandir",
   "zoom-out": "Réduire",
   "zoom-fit": "Tout voir",
@@ -230,11 +228,14 @@
   "about-short": "v.",
   "before-short": "av.",
   "after-short": "ap.",
-  "lines": "Lignées",
   "centred-on": "Centré sur",
   "parents-of": "Parents de {name}",
   "children-of": "Enfants de {name}",
   "more-people": "{n} autres",
   "unlinked": "Lien retiré",
-  "date-hint": "ex. 1950, vers 1850, 1956-06-02"
+  "date-hint": "ex. 1950, vers 1850, 1956-06-02",
+  "legend-again": "Remariage",
+  "legend-sibling": "Frères et sœurs, parents inconnus",
+  "legend-married": "Mariés",
+  "legend-civil": "Union civile (Pacs)"
 }

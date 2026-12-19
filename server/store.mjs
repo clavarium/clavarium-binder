@@ -133,18 +133,20 @@ export const dueAt = (due) => { const t = Date.parse(due.length === 10 ? `${due}
  * in a field of type "relation": [{ id, detail?, from?, to?, label? }]. Two fields have a meaning:
  *   parents   its parents; detail biological | adoptive | step (unsaid: plain)
  *   partners  its partners, kept on both cards alike; detail married | civil | partner, from/to (a wedding, a divorce)
+ *   siblings  its brothers and sisters whose parents are not known (19-12), kept on both cards alike
  * Any other relation field holds free links with a short label (godparent, guardian): shown on the card, never in
- * the tree. Children and brothers and sisters are read from the parents, never kept. */
+ * the tree. Children and brothers and sisters are read from the parents; only siblings of unknown parents are kept. */
 export const DAY_PART = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 export const PARENT_DETAILS = Object.freeze(['biological', 'adoptive', 'step']);
 export const PARTNER_DETAILS = Object.freeze(['married', 'civil', 'partner']);
-export const LINK_KINDS = Object.freeze(['parent', 'child', 'partner', 'other']);
+export const LINK_KINDS = Object.freeze(['parent', 'child', 'partner', 'sibling', 'other']);
 export const LINKS_MAX = 50;
 export const DATES_MAX = 50;
 const strip = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 /* The kind of a link as said in words, in English or in French: "mother" is a parent, "épouse" a partner. */
 const KIND_WORDS = { parent: ['parent', 'parents', 'father', 'mother', 'dad', 'mum', 'mom', 'pere', 'mere'], child: ['child', 'children', 'son', 'daughter', 'enfant', 'fils', 'fille'],
-    partner: ['partner', 'partners', 'spouse', 'husband', 'wife', 'conjoint', 'conjointe', 'epoux', 'epouse', 'mari', 'femme', 'compagnon', 'compagne'], other: ['other', 'autre'] };
+    partner: ['partner', 'partners', 'spouse', 'husband', 'wife', 'conjoint', 'conjointe', 'epoux', 'epouse', 'mari', 'femme', 'compagnon', 'compagne'],
+    sibling: ['sibling', 'siblings', 'brother', 'sister', 'brothers', 'sisters', 'frere', 'freres', 'soeur', 'sœur', 'soeurs', 'sœurs', 'fratrie'], other: ['other', 'autre'] };
 export const kindOf = (word) => { const w0 = strip(word); return Object.keys(KIND_WORDS).find((k) => KIND_WORDS[k].includes(w0)) ?? null; };
 const DETAIL_WORDS = { biological: ['biological', 'biologique', 'birth'], adoptive: ['adoptive', 'adopted', 'adoptif', 'adoptive', 'adopte'], step: ['step', 'stepparent', 'beau-parent', 'beau', 'belle'],
     married: ['married', 'marie', 'mariee', 'maries', 'mariage', 'wedding'], civil: ['civil', 'pacs', 'pacse', 'civil-union', 'union'], partner: ['partner', 'compagnon', 'concubin', 'unmarried'] };
@@ -733,7 +735,9 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
     /* ---- family ---- */
     const relFields = (list) => (list.fields ?? []).filter((f) => f.type === 'relation');
     const hasFamily = (list) => relFields(list).length > 0;
-    const roleOf = (f) => (f.id === 'parents' ? 'parent' : f.id === 'partners' ? 'partner' : 'other');
+    const roleOf = (f) => (f.id === 'parents' ? 'parent' : f.id === 'partners' ? 'partner' : f.id === 'siblings' ? 'sibling' : 'other');
+    /* A partner's or a sibling's link is kept on both cards alike. */
+    const mutual = (role) => role === 'partner' || role === 'sibling';
     const linksOf = (r, fid) => (Array.isArray(r?.fields?.[fid]) ? r.fields[fid] : []);
     /* Whether `id` is `of` or one of its descendants (a parent never is: no card its own ancestor). */
     const below = (of, id) => {
@@ -766,7 +770,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         }
         const before = linksOf(r, f.id).map((x) => x.id);
         if (out.length) r.fields[f.id] = out; else delete r.fields[f.id];
-        if (role === 'partner') {
+        if (mutual(role)) {
             for (const id of before) if (!seen.has(id)) { const o = s.records[id]; if (o) { const k = linksOf(o, f.id).filter((x) => x.id !== r.id); if (k.length) o.fields[f.id] = k; else delete o.fields[f.id]; o.changed = stamp(); } }
             for (const e of out) { const o = s.records[e.id]; const k = linksOf(o, f.id).filter((x) => x.id !== r.id); o.fields[f.id] = [...k, { ...e, id: r.id }]; o.changed = stamp(); }
         }
@@ -811,7 +815,8 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             parents: linksOf(r, 'parents').map(named).filter(Boolean),
             partners: linksOf(r, 'partners').map(named).filter(Boolean),
             children: peers.filter((x) => linksOf(x, 'parents').some((p) => p.id === r.id)).map((x) => ({ ...brief(x), ...(linksOf(x, 'parents').find((p) => p.id === r.id).detail ? { detail: linksOf(x, 'parents').find((p) => p.id === r.id).detail } : {}) })),
-            siblings: mine.length ? peers.filter((x) => linksOf(x, 'parents').some((p) => mine.includes(p.id))).map(brief) : [],
+            siblings: [...(mine.length ? peers.filter((x) => linksOf(x, 'parents').some((p) => mine.includes(p.id))).map(brief) : []),
+                ...linksOf(r, 'siblings').map(named).filter(Boolean).map((e) => ({ ...brief(e), kept: true }))].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i),
             /* A free link reads, from the card that holds it, its other label (godchild) when it has one, else its label (friend). */
             links: others.flatMap((f) => linksOf(r, f.id).map(named).filter(Boolean).map((e) => ({ id: e.id, title: e.title, label: e.back ?? e.label ?? '', own: e.label ?? '', ...(e.back ? { back: e.back } : {}), field: f.id }))),
             linkedFrom: others.flatMap((f) => peers.filter((x) => linksOf(x, f.id).some((e) => e.id === r.id)).map((x) => ({ ...brief(x), field: f.id, label: linksOf(x, f.id).find((e) => e.id === r.id).label ?? '', ...(linksOf(x, f.id).find((e) => e.id === r.id).back ? { back: linksOf(x, f.id).find((e) => e.id === r.id).back } : {}) }))),
@@ -823,10 +828,10 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         link(given, { from: a, kind: k, to: b, detail, since, until, label, back } = {}, who) {
             const w = whoOf(who);
             const list = listOf(given, w, 'write');
-            const kind = kindOf(k); if (!kind) no(`a link is one of: parent, child, partner, other (A is B's parent: binder link LIST A parent B)`);
+            const kind = kindOf(k); if (!kind) no(`a link is one of: parent, child, partner, sibling, other (A is B's parent: binder link LIST A parent B)`);
             const A = cardIn(list, a, w); const B = cardIn(list, b, w);
             if (A.id === B.id) no('a card is not linked to itself');
-            const fid = kind === 'parent' || kind === 'child' ? 'parents' : kind === 'partner' ? 'partners' : 'links';
+            const fid = kind === 'parent' || kind === 'child' ? 'parents' : kind === 'partner' ? 'partners' : kind === 'sibling' ? 'siblings' : 'links';
             const f = kind === 'other' ? (relFields(list).find((x) => roleOf(x) === 'other') ?? familyField(list, 'links', w)) : familyField(list, fid, w);
             if (kind === 'other' && !oneLine(label, 40)) no('another link says what it is, in a few words: --label godparent');
             const [holder, target] = kind === 'parent' ? [B, A] : kind === 'child' ? [A, B] : [A, B];

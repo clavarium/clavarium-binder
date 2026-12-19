@@ -1629,7 +1629,7 @@ test('family: links by number or name, kept by number; a name for several or non
     const none = link({ from: 'Zoé', kind: 'parent', to: paul });
     assert.match(none.text, /no card "Zoé" in Family: add it first \(binder add family "Zoé"\)/);
     assert.match(link({ from: paul, kind: 'parent', to: henri }).text, /cannot be a parent .* already below it/, 'no one their own ancestor');
-    assert.match(link({ from: paul, kind: 'cousin', to: henri }).text, /parent, child, partner, other/);
+    assert.match(link({ from: paul, kind: 'cousin', to: henri }).text, /parent, child, partner, sibling, other/);
     assert.match(link({ from: paul, kind: 'parent', to: paul }).text, /not linked to itself/);
 });
 test('family: a partner link is kept on both cards, with its kind and dates; children and siblings are read, never kept', () => {
@@ -1795,6 +1795,33 @@ test('the family tree around a person: their own family on one side, their partn
     /* Centred on a child: the parents' couple is the middle. */
     const t2 = treeLayout(k.store.list(l.id, ME).list, records, { focus: k1 }); const x2 = Object.fromEntries(t2.people.map((p) => [p.id, p.x]));
     assert.ok(x2[h1] < x2[me] && x2[w1] > x2[wife]);
+});
+test('the family tree: brothers and sisters of unknown parents kept on both cards, side by side, one row; a remarriage said', async () => {
+    const { treeLayout, kinship, TREE } = await import('../ui/binder-ui.js');
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const [ray, rog, ivy, eve, gus] = [add('Ray'), add('Rog'), add('Ivy'), add('Eve'), add('Gus')];
+    assert.match(link({ from: rog, kind: 'brother', to: ray }).text, /are brothers or sisters \(parents not known\)/);
+    assert.deepEqual(k.store.record(ray, ME).record.fields.siblings, [{ id: rog }], 'kept on the other card alike');
+    assert.ok(k.store.record(ray, ME).kin.siblings.some((x) => x.id === rog && x.kept));
+    assert.match(link({ from: rog, kind: 'sœur', to: ray, label: 'x' }).text, /are brothers or sisters/);
+    /* Ivy married Ray, then Gus after their separation; Eve is Ray's daughter. */
+    link({ from: ivy, kind: 'partner', to: ray, detail: 'married', since: '1950', until: '1960' });
+    link({ from: ivy, kind: 'partner', to: gus, since: '1962' });
+    link({ from: ray, kind: 'parent', to: eve });
+    const list = k.store.list(l.id, ME).list; const records = k.store.list(l.id, ME).records;
+    assert.deepEqual(kinship(list, records).k.get(rog).siblings, [ray]);
+    const t = treeLayout(list, records, { focus: ray });
+    const at = Object.fromEntries(t.people.map((p) => [p.id, p]));
+    assert.equal(at[rog].y, at[ray].y, 'brothers on one row');
+    assert.deepEqual(t.sibs.map((x) => [...x].sort()), [[ray, rog].sort()]);
+    assert.ok(Math.abs(at[rog].x - at[ray].x) <= 2 * (TREE.CW + TREE.CG), 'near each other');
+    const again = Object.fromEntries(t.couples.map((c) => [[c.a, c.b].sort().join('|'), c.again]));
+    assert.equal(again[[ivy, ray].sort().join('|')], false, 'the first union plain');
+    assert.equal(again[[ivy, gus].sort().join('|')], true, 'the one after it a remarriage');
+    /* Unlinked: both ways. */
+    assert.ok(k.act('unlink', { list: l.id, from: ray, to: rog }, ME).ok);
+    assert.equal(k.store.record(rog, ME).record.fields.siblings, undefined);
 });
 test('the Relations view: offered on a People list alone; the tree drawn, a card opens on a tap, the list kept for a screen reader; a card\'s family rows', async () => {
     class Node { constructor() { this.childNodes = []; } append(...k) { for (const c of k) { c.parent = this; this.childNodes.push(c); } }

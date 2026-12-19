@@ -184,6 +184,7 @@ export function say(op, data, list, people = []) {
             const { kind, a, b, link: e } = data;
             const w = linkWord(e ?? {});
             if (kind === 'partner') return `Linked: #${a.id} ${a.title} and #${b.id} ${b.title} are partners${w ? ` (${w})` : ''}.`;
+            if (kind === 'sibling') return `Linked: #${a.id} ${a.title} and #${b.id} ${b.title} are brothers or sisters (parents not known).`;
             if (kind === 'other') return `Linked: #${a.id} ${a.title} is ${e.label} of #${b.id} ${b.title}${e.back ? `; ${b.title}'s side reads ${e.back}` : ''}.`;
             return `Linked: #${a.id} ${a.title} is ${kind === 'parent' ? 'a parent' : 'a child'} of #${b.id} ${b.title}${w ? ` (${w})` : ''}.`;
         }

@@ -159,7 +159,7 @@ export function read(argv) {
         case 'view': return plain.length === 2 ? ['edit-list', { list: plain[0], view: plain[1] }] : { refused: 'binder view LIST VIEW  (list, columns, cards, matrix, tree)' };
         case 'link': {
             const [list, a, kind, ...b] = plain;
-            return list && a && kind && b.length ? ['link', { list, from: a, kind, to: b.join(' '), detail: flags.detail, since: flags.from, until: flags.to, label: flags.label, back: flags.back }] : { refused: `binder link LIST A KIND B  (A is B's KIND: parent, child, partner, other --label L). ${usage('link')}` };
+            return list && a && kind && b.length ? ['link', { list, from: a, kind, to: b.join(' '), detail: flags.detail, since: flags.from, until: flags.to, label: flags.label, back: flags.back }] : { refused: `binder link LIST A KIND B  (A is B's KIND: parent, child, partner, sibling, other --label L). ${usage('link')}` };
         }
         case 'unlink': return plain.length === 3 ? ['unlink', { list: plain[0], from: plain[1], to: plain[2] }] : { refused: 'binder unlink LIST A B' };
         case 'date': {
