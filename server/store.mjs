@@ -128,6 +128,70 @@ function agentFieldsOk(have, proposed) {
 const DUE = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/;
 export const dueAt = (due) => { const t = Date.parse(due.length === 10 ? `${due}T09:00:00` : due.replace(' ', 'T')); return Number.isFinite(t) ? t : null; };
 
+/* ---- FAMILY (18-12): links between the cards of one list, and a card's key dates ----
+ * A link is kept on a card, by the other card's number (never its name: a card renamed keeps its links),
+ * in a field of type "relation": [{ id, detail?, from?, to?, label? }]. Two fields have a meaning:
+ *   parents   its parents; detail biological | adoptive | step (unsaid: plain)
+ *   partners  its partners, kept on both cards alike; detail married | civil | partner, from/to (a wedding, a divorce)
+ *   siblings  its brothers and sisters whose parents are not known (19-12), kept on both cards alike
+ * Any other relation field holds free links with a short label (godparent, guardian): shown on the card, never in
+ * the tree. Children and brothers and sisters are read from the parents; only siblings of unknown parents are kept. */
+export const DAY_PART = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+export const PARENT_DETAILS = Object.freeze(['biological', 'adoptive', 'step']);
+export const PARTNER_DETAILS = Object.freeze(['married', 'civil', 'partner']);
+export const LINK_KINDS = Object.freeze(['parent', 'child', 'partner', 'sibling', 'other']);
+export const LINKS_MAX = 50;
+export const DATES_MAX = 50;
+const strip = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+/* The kind of a link as said in words, in English or in French: "mother" is a parent, "épouse" a partner. */
+const KIND_WORDS = { parent: ['parent', 'parents', 'father', 'mother', 'dad', 'mum', 'mom', 'pere', 'mere'], child: ['child', 'children', 'son', 'daughter', 'enfant', 'fils', 'fille'],
+    partner: ['partner', 'partners', 'spouse', 'husband', 'wife', 'conjoint', 'conjointe', 'epoux', 'epouse', 'mari', 'femme', 'compagnon', 'compagne'],
+    sibling: ['sibling', 'siblings', 'brother', 'sister', 'brothers', 'sisters', 'frere', 'freres', 'soeur', 'sœur', 'soeurs', 'sœurs', 'fratrie'], other: ['other', 'autre'] };
+export const kindOf = (word) => { const w0 = strip(word); return Object.keys(KIND_WORDS).find((k) => KIND_WORDS[k].includes(w0)) ?? null; };
+const DETAIL_WORDS = { biological: ['biological', 'biologique', 'birth'], adoptive: ['adoptive', 'adopted', 'adoptif', 'adoptive', 'adopte'], step: ['step', 'stepparent', 'beau-parent', 'beau', 'belle'],
+    married: ['married', 'marie', 'mariee', 'maries', 'mariage', 'wedding'], civil: ['civil', 'pacs', 'pacse', 'civil-union', 'union'], partner: ['partner', 'compagnon', 'concubin', 'unmarried'] };
+export const detailOf = (word, kind) => {
+    if (word === undefined || word === null || word === '' || word === 'none') return undefined;
+    const allowed = kind === 'parent' || kind === 'child' ? PARENT_DETAILS : kind === 'partner' ? PARTNER_DETAILS : [];
+    const w0 = strip(word); const d = allowed.find((k) => DETAIL_WORDS[k].includes(w0) || k === w0);
+    if (!d) no(allowed.length ? `a ${kind === 'child' ? 'parent' : kind} link is ${allowed.join(', ')} (or said nothing of)` : 'this link takes a label, not a detail');
+    return d;
+};
+/* A day as genealogy knows it: 1985-06-01, 1985-06 or 1985, maybe approximate -- "about 1850", "before 1900",
+   "after 1850" (GEDCOM's ABT, BEF, AFT; said in French too: vers, avant, après; ~ < > for short). Kept in English
+   words, shown in the page's language. */
+const APPROX = [['about', ['about', 'abt', 'circa', 'ca', 'c.', 'vers', 'env', 'env.', 'environ', '~']], ['before', ['before', 'bef', 'avant', 'av.', '<']], ['after', ['after', 'aft', 'apres', 'ap.', '>']]];
+export function dayPart(v) {
+    const t = oneLine(v, 30);
+    if (DAY_PART.test(t)) return t;
+    const m = /^(\S+?)\s*(\d{4}(?:-\d{2}(?:-\d{2})?)?)$/.exec(t);
+    if (!m) return null;
+    const w0 = strip(m[1]); const a = APPROX.find(([, ws]) => ws.includes(w0));
+    return a ? `${a[0]} ${m[2]}` : null;
+}
+const dayOf = (v, what) => { const d = dayPart(v); if (!d) no(`${what}: a day, 1985-06-01 (or 1985-06, 1985, about 1850, before 1900)`); return d; };
+/* Links as given: an array of numbers or of { id, detail, from, to, label }, or a text "12, 15" ("#12 adoptive; #15"). */
+export function relOf(given) {
+    if (given === null || given === undefined || given === '' || given === 'none') return [];
+    const items = Array.isArray(given) ? given : String(given).split(/[;,]/).map((t) => t.trim()).filter(Boolean);
+    return items.map((x) => {
+        if (x && typeof x === 'object') return { id: String(x.id ?? '').replace(/^#/, '').trim(), ...(x.detail ? { detail: String(x.detail) } : {}), ...(x.from ? { from: x.from } : {}), ...(x.to ? { to: x.to } : {}), ...(x.label ? { label: x.label } : {}), ...(x.back ? { back: x.back } : {}) };
+        const [id, ...rest] = String(x).trim().split(/\s+/);
+        const days = rest.filter((t) => DAY_PART.test(t)); const words = rest.filter((t) => !DAY_PART.test(t));
+        return { id: String(id).replace(/^#/, ''), ...(words.length ? { word: words.join(' ') } : {}), ...(days[0] ? { from: days[0] } : {}), ...(days[1] ? { to: days[1] } : {}) };
+    });
+}
+/* Key dates as given: an array of { day, label }, or a text "1956-06-02 Wedding; 1990 Moved to Lyon". */
+export function datesOf(given) {
+    if (given === null || given === undefined || given === '' || given === 'none') return [];
+    const items = Array.isArray(given) ? given : String(given).split(';').map((t) => t.trim()).filter(Boolean).map((t) => { const [day, ...rest] = t.split(/\s+/); return { day, label: rest.join(' ') }; });
+    if (items.length > DATES_MAX) no(`${DATES_MAX} dates at most`);
+    return items.map((x) => ({ day: dayOf(x?.day, 'a key date'), label: whole(oneLine(x?.label, Infinity), 'what a date says', 80) || no('a key date says what it is: "1956-06-02 Wedding"') }))
+        .sort((a, b) => dayKey(a.day).localeCompare(dayKey(b.day)));
+}
+/* A day's place in time, its "about" or "before" aside. */
+export const dayKey = (d) => String(d ?? '').replace(/^[a-z]+ /, '');
+
 const isPerson = (who) => who?.kind === 'person';
 const whoOf = (who) => {
     if (!who || typeof who !== 'object') no('nobody said who they are');
@@ -243,7 +307,9 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
     const past = (list, stateId) => { const g = gateIndex(list); return g >= 0 && list.states.findIndex((x) => x.id === stateId) >= g; };
 
     /* What a list looks like to `who`. */
+    /* `me`: the card that is the person reading (theirs alone: never who the others are). */
     const shownList = (l, who) => ({ id: l.id, title: l.title, template: l.template, view: l.view, states: l.states, fields: l.fields, access: access(l, who),
+        ...(l.me?.[who?.id] && s.records[l.me[who.id]] ? { me: l.me[who.id] } : {}),
         ...(isPerson(who) ? { grants: l.access ?? {} } : {}), ...(l.archived ? { archived: true } : {}),
         count: Object.values(s.records).filter((r) => r.list === l.id && !r.archived && seesRecord(l, r, who)).length });
 
@@ -294,14 +360,14 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             const w = whoOf(who);
             const { r, list } = recordOf(given, w);
             const history = logLines().filter((x) => x.record === r.id).map(({ at, by, op, change }) => ({ at, by, op, ...(change ? { change } : {}) }));
-            return { record: r, list: shownList(list, w), history };
+            return { record: r, list: shownList(list, w), history, ...(hasFamily(list) ? { kin: kinOf(list, r) } : {}) };
         },
         search(text, who) {
             const w = whoOf(who);
             const q = oneLine(text, 100).toLowerCase();
             if (!q) no('say what to look for');
             return Object.values(s.records).filter((r) => { const l = s.lists[r.list]; return l && !l.archived && access(l, w) && seesRecord(l, r, w)
-                && (said(r, q) || Object.values(r.fields).some((v) => String(v).toLowerCase().includes(q))); })
+                && (said(r, q) || Object.values(r.fields).some((v) => (Array.isArray(v) ? v.map((x) => x?.label ?? '').join(' ') : String(v)).toLowerCase().includes(q))); })
                 .slice(0, 50);
         },
         /* Records whose moment came, and not said yet. Two kinds, each said once:
@@ -366,6 +432,7 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
                 /* A list it made itself (15-11, its owner's ask): its fields and view are its own to shape, as a
                    person's -- still only added and renamed, never removed or retyped (agentFieldsOk). */
                 const mine = (() => { try { return listOf(given, w, 'write').by === w.id; } catch { return false; } })();
+                /* The view a list opens in is not its shape (18-12): an agent sets it where it may write (binder view). */
                 if ((fields !== undefined || view !== undefined) && !set.agentFields && !mine) no('a person has not allowed an agent to change the fields or the view -- reserved to a person, who may allow it (Clavarium: Settings > Binders, "fields an agent may change"); ask them, or ask them to add it');
                 if (states !== undefined && !set.agentColumns) no('a person turned off the columns an agent may change');
                 if (title === undefined && view === undefined && fields === undefined && states === undefined) no('say what to change');
@@ -377,7 +444,9 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
             }
             const change = {};
             if (title !== undefined) { const t = whole(oneLine(title, Infinity), 'a title', TITLE_MAX); if (!t) no('a list needs a title'); list.title = change.title = t; }
-            if (view !== undefined) { if (!VIEWS.includes(view)) no(`a view is one of: ${VIEWS.join(', ')}`); list.view = change.view = view; }
+            if (view !== undefined) { if (!VIEWS.includes(view)) no(`a view is one of: ${VIEWS.join(', ')}`);
+                if (view === 'tree' && list.template !== 'people') no(`the tree is a People list's view (binder retype ${list.id} people first)`);
+                list.view = change.view = view; }
             if (states !== undefined) {
                 if (!Array.isArray(states) || states.length < 1 || states.length > STATES_MAX) no(`a list has 1 to ${STATES_MAX} states`);
                 const next = []; const seen = new Set();
@@ -398,6 +467,8 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
                 list.fields = change.fields = fields.map((f) => {
                     const name = whole(oneLine(f?.name, Infinity), 'a field name', 60); if (!name) no('a field needs a name');
                     if (!FIELD_TYPES.includes(f.type)) no(`a field is one of: ${FIELD_TYPES.join(', ')}`);
+                    /* Links and key dates live in People lists alone, for now (18-12): any other list stays as it was. */
+                    if ((f.type === 'relation' || f.type === 'dates') && list.template !== 'people') no(`a ${f.type} field is for a People list (binder retype ${list.id} people first)`);
                     let id = oneLine(f?.id, 40) || key(name) || 'field';
                     for (let i = 2; seen.has(id); i++) id = `${key(name)}-${i}`;
                     seen.add(id); return { id, name, type: f.type };
@@ -663,9 +734,184 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         },
     };
 
+    /* ---- family ---- */
+    const relFields = (list) => (list.fields ?? []).filter((f) => f.type === 'relation');
+    const hasFamily = (list) => relFields(list).length > 0;
+    const roleOf = (f) => (f.id === 'parents' ? 'parent' : f.id === 'partners' ? 'partner' : f.id === 'siblings' ? 'sibling' : 'other');
+    /* A partner's or a sibling's link is kept on both cards alike. */
+    const mutual = (role) => role === 'partner' || role === 'sibling';
+    const linksOf = (r, fid) => (Array.isArray(r?.fields?.[fid]) ? r.fields[fid] : []);
+    /* Whether `id` is `of` or one of its descendants (a parent never is: no card its own ancestor). */
+    const below = (of, id) => {
+        const seen = new Set([of]); const todo = [of];
+        while (todo.length) { const c = todo.pop(); if (c === id) return true;
+            for (const x of Object.values(s.records)) if (!seen.has(x.id) && linksOf(x, 'parents').some((p) => p.id === c)) { seen.add(x.id); todo.push(x.id); } }
+        return false;
+    };
+    /* A relation field set whole on a card: each link checked (a card of the same list, not itself, no loop of
+       parents), a partner's link kept on both cards alike. */
+    function relSet(list, r, f, given) {
+        const role = roleOf(f);
+        const out = []; const seen = new Set();
+        if (given.length > LINKS_MAX) no(`${LINKS_MAX} links at most`);
+        for (const g of given) {
+            const id = oneLine(g.id, 20);
+            const o = s.records[id];
+            if (!o || o.list !== list.id) no(`no card #${id || '?'} in ${list.title}: a link joins two cards of the same list`);
+            if (id === r.id) no('a card is not linked to itself');
+            if (seen.has(id)) continue; seen.add(id);
+            const e = { id };
+            const kind = role === 'other' ? 'other' : role;
+            const detail = g.detail !== undefined ? detailOf(g.detail, kind) : role !== 'other' && g.word ? detailOf(g.word, kind) : undefined;
+            if (detail) e.detail = detail;
+            if (role === 'partner') { if (g.from) e.from = dayOf(g.from, 'from'); if (g.to) e.to = dayOf(g.to, 'to'); }
+            if (role === 'other') { const label = whole(oneLine(g.label ?? g.word, Infinity), 'a link\'s label', 40); if (label) e.label = label;
+                const back = whole(oneLine(g.back, Infinity), 'a link\'s other label', 40); if (back && back !== label) e.back = back; }
+            if (role === 'parent' && below(r.id, id)) no(`#${id} ${o.title} cannot be a parent of #${r.id} ${r.title}: it is already below it in the family`);
+            out.push(e);
+        }
+        const before = linksOf(r, f.id).map((x) => x.id);
+        if (out.length) r.fields[f.id] = out; else delete r.fields[f.id];
+        if (mutual(role)) {
+            for (const id of before) if (!seen.has(id)) { const o = s.records[id]; if (o) { const k = linksOf(o, f.id).filter((x) => x.id !== r.id); if (k.length) o.fields[f.id] = k; else delete o.fields[f.id]; o.changed = stamp(); } }
+            for (const e of out) { const o = s.records[e.id]; const k = linksOf(o, f.id).filter((x) => x.id !== r.id); o.fields[f.id] = [...k, { ...e, id: r.id }]; o.changed = stamp(); }
+        }
+    }
+    /* A card of a list, by its number (#12, 12) or by its name; a name for several cards, or for none, is refused
+       with what to do: the candidates (number, name, born) to choose from, or add it first. */
+    function cardIn(list, given, w) {
+        const g = oneLine(given, TITLE_MAX);
+        if (!g) no('say which card: its number (#12) or its name');
+        if (/^#?\d+$/.test(g)) { const { r, list: l } = recordOf(g, w); if (l.id !== list.id) no(`#${r.id} is not in ${list.title}: a link joins two cards of the same list`); return r; }
+        const here = Object.values(s.records).filter((r) => r.list === list.id && !r.archived && seesRecord(list, r, w));
+        const q = strip(g);
+        let found = here.filter((r) => strip(r.title) === q);
+        if (!found.length) found = here.filter((r) => strip(r.title).includes(q));
+        const bornF = list.fields.find((f) => f.id === 'born');
+        const said = (r) => `#${r.id} ${r.title}${bornF && r.fields[bornF.id] ? ` (${bornF.name.toLowerCase()} ${r.fields[bornF.id]})` : ''}`;
+        if (found.length > 1) no(`"${g}" is several cards in ${list.title}: ${found.slice(0, 10).map(said).join('; ')} -- ask the person which one, then give its number`);
+        if (!found.length) no(`no card "${g}" in ${list.title}: add it first (binder add ${list.id} "${g}"), then link it`);
+        return found[0];
+    }
+    /* The field a kind of link is kept in; on a People list made before family links, added at once. */
+    function familyField(list, fid, w) {
+        const f = list.fields.find((x) => x.id === fid);
+        if (f) { if (f.type !== (fid === 'dates' ? 'dates' : 'relation')) no(`${list.title} has a field "${f.name}" that is not for links: a person changes it`); return f; }
+        if (list.template !== 'people') no(`${list.title} has no field for this: a person adds one (binder field ${list.id} add NAME ${fid === 'dates' ? 'dates' : 'relation'})`);
+        if (list.fields.length >= FIELDS_MAX) no(`${FIELDS_MAX} fields at most`);
+        const fr = list.states.some((x) => x.name === 'Ouvert') || list.fields.some((x) => x.name === 'Naissance');
+        const made = seed('people', fr ? 'fr' : 'en').fields.find((x) => x.id === fid);
+        list.fields.push(made);
+        log(w, 'edit-list', { list: list.id, change: { fields: list.fields } });
+        return made;
+    }
+    const brief = (r) => ({ id: r.id, title: r.title });
+    /* What a card's family is: its links with names, its children and its brothers and sisters, read. */
+    function kinOf(list, r) {
+        const by = (id) => s.records[id];
+        const named = (e) => { const o = by(e.id); return o ? { ...e, title: o.title } : null; };
+        const others = relFields(list).filter((f) => roleOf(f) === 'other');
+        const mine = linksOf(r, 'parents').map((e) => e.id);
+        const peers = Object.values(s.records).filter((x) => x.list === list.id && !x.archived && x.id !== r.id);
+        return {
+            parents: linksOf(r, 'parents').map(named).filter(Boolean),
+            partners: linksOf(r, 'partners').map(named).filter(Boolean),
+            children: peers.filter((x) => linksOf(x, 'parents').some((p) => p.id === r.id)).map((x) => ({ ...brief(x), ...(linksOf(x, 'parents').find((p) => p.id === r.id).detail ? { detail: linksOf(x, 'parents').find((p) => p.id === r.id).detail } : {}) })),
+            siblings: [...(mine.length ? peers.filter((x) => linksOf(x, 'parents').some((p) => mine.includes(p.id))).map(brief) : []),
+                ...linksOf(r, 'siblings').map(named).filter(Boolean).map((e) => ({ ...brief(e), kept: true }))].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i),
+            /* A free link reads, from the card that holds it, its other label (godchild) when it has one, else its label (friend). */
+            links: others.flatMap((f) => linksOf(r, f.id).map(named).filter(Boolean).map((e) => ({ id: e.id, title: e.title, label: e.back ?? e.label ?? '', own: e.label ?? '', ...(e.back ? { back: e.back } : {}), field: f.id }))),
+            linkedFrom: others.flatMap((f) => peers.filter((x) => linksOf(x, f.id).some((e) => e.id === r.id)).map((x) => ({ ...brief(x), field: f.id, label: linksOf(x, f.id).find((e) => e.id === r.id).label ?? '', ...(linksOf(x, f.id).find((e) => e.id === r.id).back ? { back: linksOf(x, f.id).find((e) => e.id === r.id).back } : {}) }))),
+        };
+    }
+    Object.assign(api, {
+        /* A LINK, said as "A is B's KIND": binder link Family "Jean" parent "Marie" (Jean is Marie's parent).
+           Linked again, the same two cards: its detail and dates are changed. */
+        link(given, { from: a, kind: k, to: b, detail, since, until, label, back } = {}, who) {
+            const w = whoOf(who);
+            const list = listOf(given, w, 'write');
+            const kind = kindOf(k); if (!kind) no(`a link is one of: parent, child, partner, sibling, other (A is B's parent: binder link LIST A parent B)`);
+            const A = cardIn(list, a, w); const B = cardIn(list, b, w);
+            if (A.id === B.id) no('a card is not linked to itself');
+            const fid = kind === 'parent' || kind === 'child' ? 'parents' : kind === 'partner' ? 'partners' : kind === 'sibling' ? 'siblings' : 'links';
+            const f = kind === 'other' ? (relFields(list).find((x) => roleOf(x) === 'other') ?? familyField(list, 'links', w)) : familyField(list, fid, w);
+            if (kind === 'other' && !oneLine(label, 40)) no('another link says what it is, in a few words: --label godparent');
+            const [holder, target] = kind === 'parent' ? [B, A] : kind === 'child' ? [A, B] : [A, B];
+            const have = linksOf(holder, f.id).filter((e) => e.id !== target.id);
+            const old = linksOf(holder, f.id).find((e) => e.id === target.id) ?? {};
+            const e = { ...old, id: target.id };
+            if (detail !== undefined) { if (detail === '' || detail === 'none') delete e.detail; else e.detail = detail; }
+            if (since !== undefined) { if (since === '' || since === 'none') delete e.from; else e.from = since; }
+            if (until !== undefined) { if (until === '' || until === 'none') delete e.to; else e.to = until; }
+            if (label !== undefined) e.label = label;
+            if (back !== undefined) { if (back === '' || back === 'none') delete e.back; else e.back = back; }
+            if (kind !== 'partner' && (since || until)) no('dates go on a partner link (--from, --to); a card\'s own dates: binder date');
+            relSet(list, holder, f, [...have, e]);
+            holder.changed = stamp();
+            const kept = linksOf(holder, f.id).find((x) => x.id === target.id);
+            save(); log(w, 'link', { record: holder.id, list: list.id, change: { kind: roleOf(f) === 'other' ? 'other' : roleOf(f), with: target.id, ...kept } });
+            return { kind, a: brief(A), b: brief(B), link: kept };
+        },
+        /* Every link between two cards taken off, both ways. */
+        unlink(given, { from: a, to: b } = {}, who) {
+            const w = whoOf(who);
+            const list = listOf(given, w, 'write');
+            const A = cardIn(list, a, w); const B = cardIn(list, b, w);
+            let n = 0;
+            for (const [x, y] of [[A, B], [B, A]]) for (const f of relFields(list)) {
+                const v = linksOf(x, f.id); if (!v.some((e) => e.id === y.id)) continue;
+                relSet(list, x, f, v.filter((e) => e.id !== y.id)); x.changed = stamp(); n++;
+            }
+            if (!n) no(`#${A.id} ${A.title} and #${B.id} ${B.title} are not linked`);
+            save(); log(w, 'unlink', { record: A.id, list: list.id, change: { with: B.id } });
+            return { a: brief(A), b: brief(B) };
+        },
+        /* WHO I AM in a People list (19-12): a person says which card is them (none: taken back). Theirs alone, reading
+           is enough; the tree opens on it and marks it "Me" for them -- never for the others. */
+        me(given, { card } = {}, who) {
+            const w = whoOf(who);
+            if (!isPerson(w)) no('only a person says which card is them');
+            const list = listOf(given, w);
+            if (!hasFamily(list)) no(`${list.title} is not a list of people`);
+            const r = card ? cardIn(list, card, w) : null;
+            const me = { ...(list.me ?? {}) };
+            if (r) me[w.id] = r.id; else delete me[w.id];
+            if (Object.keys(me).length) list.me = me; else delete list.me;
+            save(); log(w, 'me', { list: list.id, change: { card: r?.id ?? null } });
+            return { list: { id: list.id, title: list.title }, card: r ? brief(r) : null };
+        },
+        /* A card's key date added (a baptism, a move), or taken off (remove: its day, and its label when two share it). */
+        date(given, { card, day, label, remove = false } = {}, who) {
+            const w = whoOf(who);
+            const list = listOf(given, w, 'write');
+            const r = cardIn(list, card, w);
+            const f = list.fields.find((x) => x.type === 'dates') ?? familyField(list, 'dates', w);
+            const have = Array.isArray(r.fields[f.id]) ? r.fields[f.id] : [];
+            const d = dayOf(day, 'a key date');
+            let next;
+            if (remove) {
+                const l0 = strip(label);
+                next = have.filter((x) => !(x.day === d && (!l0 || strip(x.label) === l0)));
+                if (next.length === have.length) no(`#${r.id} ${r.title} has no date ${d}${label ? ` "${label}"` : ''}`);
+            } else next = [...have.filter((x) => !(x.day === d && strip(x.label) === strip(label))), { day: d, label }];
+            const v = datesOf(next);
+            if (v.length) r.fields[f.id] = v; else delete r.fields[f.id];
+            r.changed = stamp();
+            save(); log(w, 'edit', { record: r.id, list: list.id, change: { fields: { [f.id]: v.length ? v : null } } });
+            return { card: brief(r), dates: v, removed: !!remove };
+        },
+    });
+
     function forget(id) {
         delete s.records[id];
         for (const r of Object.values(s.records)) r.attached = r.attached.filter((a) => !(a.kind === 'record' && a.ref === id));
+        /* No one is a card that is no more. */
+        for (const l of Object.values(s.lists)) if (l.me) { for (const [p, c] of Object.entries(l.me)) if (c === id) delete l.me[p]; if (!Object.keys(l.me).length) delete l.me; }
+        /* Its links go with it: no card keeps a parent or a partner that is no more. */
+        for (const r of Object.values(s.records)) for (const [k, v] of Object.entries(r.fields ?? {})) {
+            if (!Array.isArray(v) || !v.some((x) => x?.id === id)) continue;
+            const kept = v.filter((x) => x?.id !== id); if (kept.length) r.fields[k] = kept; else delete r.fields[k];
+        }
         if (!existsSync(LOG)) return;
         const kept = logLines().map((x) => (x.record === id ? { at: x.at, by: x.by, op: x.op, record: id, list: x.list } : x));
         const tmp = `${LOG}.${process.pid}.tmp`;
@@ -678,12 +924,16 @@ export function openStore(dir, { now = () => Date.now() } = {}) {
         for (const [k, v] of Object.entries(given)) {
             const f = list.fields.find((x) => x.id === k) ?? list.fields.find((x) => x.name.toLowerCase() === String(k).toLowerCase());
             if (!f) no(`the list ${list.title} has no field "${k}"${list.fields.length ? ` (it has: ${list.fields.map((x) => x.name).join(', ')})` : ''}`);
+            if ((v === null || v === '') && f.type === 'relation') { relSet(list, r, f, []); change[f.id] = null; continue; }
             if (v === null || v === '') { delete r.fields[f.id]; change[f.id] = null; if (r.cover === `field:${f.id}`) delete r.cover; continue; }
+            if (f.type === 'relation') { relSet(list, r, f, relOf(v)); change[f.id] = r.fields[f.id] ?? null; continue; }
+            if (f.type === 'dates') { const d = datesOf(v); if (d.length) r.fields[f.id] = d; else delete r.fields[f.id]; change[f.id] = d.length ? d : null; continue; }
             const value = whole(oneLine(v, Infinity), f.name, FIELD_MAX);
             if (f.type === 'number' && !Number.isFinite(Number(value))) no(`${f.name} is a number`);
-            if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) no(`${f.name} is a date: 2026-11-04`);
+            /* A date: a day; a year or a month alone too (18-12: a birth known by its year). */
+            if (f.type === 'date' && !dayPart(value)) no(`${f.name} is a date: 2026-11-04 (or 2026-11, 2026, about 1850, before 1900)`);
             if (f.type === 'link' && !/^https?:\/\//i.test(value)) no(`${f.name} is a link: https://...`);
-            r.fields[f.id] = change[f.id] = f.type === 'number' ? Number(value) : value;
+            r.fields[f.id] = change[f.id] = f.type === 'number' ? Number(value) : f.type === 'date' ? dayPart(value) : value;
         }
         return change;
     }

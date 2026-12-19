@@ -143,7 +143,7 @@ export function read(argv) {
             return { refused: 'binder columns LIST add "Name" | rename "Old" "New"' };
         }
         case 'field': {
-            const TYPES = ['text', 'number', 'date', 'link', 'photo'];
+            const TYPES = ['text', 'number', 'date', 'link', 'photo', 'relation', 'dates'];
             const [list, action, ...more] = plain;
             if (!list || !action) return { refused: `binder field LIST add NOM [TYPE] | binder field LIST remove NOM  (TYPE: ${TYPES.join(', ')})` };
             if (action === 'add') {
@@ -155,6 +155,18 @@ export function read(argv) {
             }
             if (action === 'remove') return more.length ? ['field', { list, remove: more.join(' ') }] : { refused: 'binder field LIST remove NOM' };
             return { refused: 'binder field LIST add NOM [TYPE] | binder field LIST remove NOM' };
+        }
+        case 'view': return plain.length === 2 ? ['edit-list', { list: plain[0], view: plain[1] }] : { refused: 'binder view LIST VIEW  (list, columns, cards, matrix, tree)' };
+        case 'link': {
+            const [list, a, kind, ...b] = plain;
+            return list && a && kind && b.length ? ['link', { list, from: a, kind, to: b.join(' '), detail: flags.detail, since: flags.from, until: flags.to, label: flags.label, back: flags.back }] : { refused: `binder link LIST A KIND B  (A is B's KIND: parent, child, partner, sibling, other --label L). ${usage('link')}` };
+        }
+        case 'unlink': return plain.length === 3 ? ['unlink', { list: plain[0], from: plain[1], to: plain[2] }] : { refused: 'binder unlink LIST A B' };
+        case 'date': {
+            const [list, card, day, ...label] = plain;
+            if (!list || !card || !day) return { refused: 'binder date LIST A DAY "label"  |  binder date LIST A DAY --remove' };
+            if (!flags.remove && !label.length) return { refused: 'say what the date is: binder date LIST A DAY "Baptism"' };
+            return ['date', { list, card, day, label: label.join(' '), remove: !!flags.remove }];
         }
         case 'serve': return ['serve', { argv: rest }];
         default: return { refused: 'not understood' };

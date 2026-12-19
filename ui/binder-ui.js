@@ -24,7 +24,8 @@
  * Built element by element: nothing a record holds is ever read as HTML.
  */
 
-export const KEYS = Object.freeze(['lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
+export const KEYS = Object.freeze(['centred-on', 'parents-of', 'children-of', 'more-people', 'unlinked', 'date-hint', 'relations', 'layout-family', 'layout-circle', 'zoom-in', 'zoom-out', 'zoom-fit', 'centre-on', 'tree-list', 'with', 'legend-step', 'legend-ended', 'legend-again', 'legend-sibling', 'legend-married', 'legend-civil', 'legend-lines', 'friends-group', 'me-tag', 'is-me', 'not-me', 'me-private', 'tree-style', 'style-compact', 'style-detailed', 'style-try', 'style-no', 'compact-offer', 'not-placed', 'not-placed-hint', 'tree-empty', 'show-links', 'partner', 'parents', 'children', 'siblings', 'family', 'linked-people', 'none-yet', 'unlink', 'kind', 'since', 'search-person', 'choose-person', 'link-label', 'lbl-friend', 'lbl-godparent', 'lbl-colleague', 'lbl-neighbour', 'lbl-guardian', 'lbl-godchild', 'lbl-ward', 'd-biological', 'd-adoptive', 'd-step', 'd-married', 'd-civil', 'd-partner', 'key-dates', 'date', 'date-what', 'remove', 'born', 'died', 'wedding', 'union', 'union-end', 'about', 'before', 'after', 'about-short', 'before-short', 'after-short',
+    'lists', 'binder', 'new-list', 'new-item', 'no-lists', 'template', 'create', 'cancel', 'title', 'list', 'columns', 'cards', 'back',
     'state', 'owners', 'due', 'notes', 'add-note', 'discuss', 'comment', 'suggested', 'archive-it', 'done-archive', 'drop-archive', 'attached', 'attach', 'history', 'archive', 'restore', 'delete', 'delete-sure', 'approved', 'settings',
     'states', 'fields', 'access', 'read', 'write', 'none', 'save', 'empty', 'archived', 'show-archived', 'gate', 'done', 'add-state', 'add-field',
     'kind-message', 'kind-file', 'kind-asset', 'kind-branch', 'kind-commit', 'kind-link', 'kind-record', 'kind-mail', 'kind-event', 'what', 'name', 'type', 'saved', 'edited', 'by', 'mine', 'all',
@@ -76,12 +77,15 @@ export function facts(l, r, lang = 'en') {
     const named = (name, text) => `${name}${String(lang).startsWith('fr') ? '\u202f: ' : ': '}${text}`;
     for (const f of l.fields ?? []) {
         const v = r.fields?.[f.id];
-        if (v === undefined || v === null || v === '' || f.type === 'photo') continue;
+        if (v === undefined || v === null || v === '' || f.type === 'photo' || f.type === 'relation' || f.type === 'dates' || typeof v === 'object') continue;
         let text = String(v);
         if (f.type === 'date') {
-            const t = Date.parse(`${text.slice(0, 10)}T00:00:00`);
-            if (Number.isFinite(t)) { try { text = new Date(t).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } }
-            text = named(f.name, text);
+            /* A whole day said in words; a year, a month or an approximate day as given, never a day made up (18-12). */
+            const m = /^(?:(about|before|after) )?(.*)$/.exec(text);
+            let d = m[2];
+            if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { const t = Date.parse(`${d}T00:00:00`); if (Number.isFinite(t)) { try { d = new Date(t).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } } }
+            const near = String(lang).startsWith('fr') ? { about: 'vers', before: 'avant', after: 'après' } : { about: 'about', before: 'before', after: 'after' };
+            text = named(f.name, m[1] ? `${near[m[1]]} ${d}` : d);
         } else if (f.type === 'number') {
             try { text = named(f.name, Number(v).toLocaleString(lang)); } catch { text = named(f.name, text); }
         } else if (f.type === 'link') {
@@ -411,6 +415,347 @@ export function rich(text, tick = null) {
         : h('p', {}, b.lines.flatMap((l, i) => (i ? [h('br'), ...parts(l)] : parts(l)))))));
 }
 
+
+/* RELATIONS (18-12): the links between the cards of one list -- parents, partners, free links with a
+ * label (friend, godparent) -- read from relation fields, by card number. Two layouts draw them:
+ * "family", the generational tree (ancestors up, a couple side by side joined by a line, children
+ * hanging from it), and "circle", one person in the middle with their links around. */
+export const TREE = Object.freeze({ CW: 156, CH: 84, CG: 46, UG: 26, RG: 100, PAD: 24, TOP: 34 });
+/* COMPACT (19-12, the owner's choice for big trees): small boxes, a name and its years, like a drawn chart. */
+export const TREE_COMPACT = Object.freeze({ CW: 116, CH: 54, CG: 46, UG: 14, RG: 62, PAD: 16, TOP: 24, compact: true });
+const relIds = (r, fid, has) => (Array.isArray(r?.fields?.[fid]) ? r.fields[fid].filter((e) => e && has(e.id)) : []);
+/* Whether a list shows relations: a People list (18-12: the engine is generic, People alone uses it for now). */
+export const canTree = (l) => l?.template === 'people';
+/* Everything known of the links between `records`: by id, its parents, partners, children, other links. */
+export function kinship(l, records) {
+    const P = new Map(records.filter((r) => !r.archived).map((r) => [r.id, r]));
+    const has = (id) => P.has(id);
+    const others = (l?.fields ?? []).filter((f) => f.type === 'relation' && !['parents', 'partners', 'siblings'].includes(f.id)).map((f) => f.id);
+    const k = new Map([...P.keys()].map((id) => [id, { parents: [], partners: [], children: [], links: [], sibs: [] }]));
+    for (const [id, r] of P) {
+        for (const e of relIds(r, 'parents', has)) { if (e.id === id || k.get(id).parents.some((x) => x.id === e.id)) continue; k.get(id).parents.push(e); k.get(e.id).children.push({ id, ...(e.detail ? { detail: e.detail } : {}) }); }
+        for (const e of relIds(r, 'partners', has)) {
+            if (e.id === id) continue;
+            if (!k.get(id).partners.some((x) => x.id === e.id)) k.get(id).partners.push(e);
+            if (!k.get(e.id).partners.some((x) => x.id === id)) k.get(e.id).partners.push({ ...e, id });
+        }
+        /* Brothers and sisters whose parents are not known: kept on both cards, read both ways all the same. */
+        for (const e of relIds(r, 'siblings', has)) { if (e.id === id) continue;
+            if (!k.get(id).sibs.includes(e.id)) k.get(id).sibs.push(e.id);
+            if (!k.get(e.id).sibs.includes(id)) k.get(e.id).sibs.push(id); }
+        for (const fid of others) for (const e of relIds(r, fid, has)) {
+            if (e.id === id) continue;
+            k.get(id).links.push({ id: e.id, label: e.back ?? e.label ?? '' });
+            k.get(e.id).links.push({ id, label: e.label ?? '' });
+        }
+    }
+    for (const [id, v] of k) v.siblings = [...new Set([...(v.parents.length ? v.parents.flatMap((p) => k.get(p.id).children.map((c) => c.id)) : []), ...v.sibs])].filter((x) => x !== id);
+    return { P, k };
+}
+/* A year as a tree says it: 1921, c. 1850, bef. 1900 (the words given by the page); a whole date stays whole elsewhere. */
+export function yearOf(v, words = {}) {
+    const m = /^(?:(about|before|after) )?(\d{4})/.exec(String(v ?? ''));
+    if (!m) return null;
+    return m[1] ? `${words[`${m[1]}-short`] ?? m[1]} ${m[2]}` : m[2];
+}
+/* Birth and death, as genealogy writes them: "° 1921 – † 1998"; a death known without its birth "° ? – † 1917";
+   nothing known, nothing written (19-12: a "° ?" on every card was noise). */
+export function lifeOf(r, words = {}) {
+    const b = yearOf(r.fields?.born, words); const d = yearOf(r.fields?.died, words);
+    if (!b && !d && !r.fields?.born && !r.fields?.died) return '';
+    return `° ${b ?? '?'}${d || r.fields?.died ? ` – † ${d ?? '?'}` : ''}`;
+}
+/* A family line's name: the birth name if given, else the last word of the name itself -- notes written in the
+   title left out (after a comma, in brackets or quotes: "John Smith (mason)", "Ann « Granny »"); a name of one
+   word (a first name, "Ann and Paul") gives none. */
+export function familyName(r) { if (r.fields?.maiden) return String(r.fields.maiden).trim();
+    /* A couple on one card ("Ann and Paul Smith"): the name after the last "and" is the one that counts. */
+    const name = String(r.title).split(/[,(«"“\[]/)[0].split(/\s+(?:et|and|&)\s+/i).at(-1).trim().split(/\s+/).filter((x) => /^\p{Lu}[\p{L}'’-]+$/u.test(x) && x !== x.toUpperCase());
+    return name.length >= 2 ? name.at(-1) : '';
+}
+/* THE FAMILY LAYOUT: a generation per row (a child one row below its parents, partners on one row),
+   couples side by side, children under their parents in birth order. Positions in pixels, top left. */
+const treeMemo = { key: null, value: null };
+export function treeLayout(l, records, { focus = null, compact = false } = {}) {
+    /* The same links, the same person in the middle: the same drawing, worked out once (the search below costs). */
+    const key = JSON.stringify([focus, compact, (l?.fields ?? []).filter((f) => f.type === 'relation').map((f) => f.id),
+        records.map((r) => [r.id, r.archived ? 1 : 0, r.fields?.born ?? '', r.fields?.parents ?? null, r.fields?.partners ?? null, (l?.fields ?? []).filter((f) => f.type === 'relation' && f.id !== 'parents' && f.id !== 'partners').map((f) => r.fields?.[f.id] ?? null)])]);
+    if (treeMemo.key === key) return treeMemo.value;
+    const value = layoutTree(l, records, focus, compact ? TREE_COMPACT : TREE);
+    treeMemo.key = key; treeMemo.value = value;
+    return value;
+}
+function layoutTree(l, records, focus, dims = TREE) {
+    const { CW, CH, CG, UG, RG, PAD, TOP } = dims;
+    const { P, k } = kinship(l, records);
+    const linked = [...P.keys()].filter((id) => { const v = k.get(id); return v.parents.length || v.partners.length || v.children.length || v.sibs.length; });
+    const unplaced = [...P.keys()].filter((id) => !linked.includes(id)).map((id) => P.get(id));
+    const gen = new Map(linked.map((id) => [id, 0]));
+    for (let it = 0, changed = true; changed && it < 4 * linked.length + 8; it++) {
+        changed = false;
+        const up = (id, g) => { if (gen.get(id) < g) { gen.set(id, g); changed = true; } };
+        for (const id of linked) for (const p of k.get(id).parents) up(id, gen.get(p.id) + 1);
+        for (const id of linked) for (const q of k.get(id).partners) { const g = Math.max(gen.get(id), gen.get(q.id)); up(id, g); up(q.id, g); }
+        for (const id of linked) for (const q of k.get(id).sibs) { const g = Math.max(gen.get(id), gen.get(q)); up(id, g); up(q, g); }
+        for (const id of linked) { const v = k.get(id); if (!v.parents.length && v.children.length) up(id, Math.min(...v.children.map((c) => gen.get(c.id))) - 1); }
+    }
+    const born = (id) => { const y = /(\d{4})/.exec(String(P.get(id).fields?.born ?? '')); return y ? Number(y[1]) : 1e4 + Number(id); };
+    const rows = [];
+    for (const id of linked) (rows[gen.get(id)] ??= []).push(id);
+    /* DESCENDANTS UNDER THEIR PARENTS: a unit is a person and the partners beside them (the one with most partners
+       in the middle); its children's blocks side by side under it, in birth order, the unit centred over them.
+       Blocks never share a column: no two cards meet, no line crosses another family's (a couple of two families
+       already in the tree stands under one of them, the other's line reaching it). */
+    const unitOf = new Map(); const cx = new Map();
+    const unitW = (u) => u.ids.length * CW + (u.ids.length - 1) * CG;
+    const perms = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+    const moves = (a) => (a.length <= 5 ? perms(a) : a.flatMap((x, i) => a.map((_, j) => { if (i === j) return null; const b = a.filter((y) => y !== x); b.splice(j, 0, x); return b; })).filter(Boolean));
+    let budget = Math.max(3000, Math.floor(2000000 / Math.max(1, linked.length)));
+    /* One part of the tree, `S`, laid out on its own: `line`, the people whose lines weigh most; `pull`, people
+       wanted at the right ('r') or left ('l') edge (where the next part meets them); `lead`, a unit's order fixed. */
+    const arrange = (S, { line = new Set(), pull = null, lead = null } = {}) => {
+        const placed = new Set();
+        const par = (id) => k.get(id).parents.filter((p) => S.has(p.id));
+        const kidsOf = (ids) => [...new Set(ids.flatMap((x) => k.get(x).children.map((c) => c.id)))].filter((c) => S.has(c));
+        const build = (id) => {
+            placed.add(id);
+            let ids; let hub = id;
+            if (lead && lead.includes(id)) { ids = lead.filter((x) => S.has(x) && !placed.has(x) || x === id); }
+            else {
+                /* A person married twice stands between their two partners: the unit is built from the one with most. */
+                const free = (x) => k.get(x).partners.map((q) => q.id).filter((q) => S.has(q) && (q === id || !placed.has(q)) && gen.get(q) === gen.get(x));
+                hub = [id, ...free(id).filter((q) => q !== id)].sort((a, b) => free(b).length - free(a).length)[0];
+                const mates = [...new Set([...(hub === id ? [] : [id]), ...free(hub).filter((q) => q !== id)])].filter((q) => q !== hub);
+                for (const q of mates) placed.add(q); placed.add(hub);
+                const left = []; const right = [];
+                mates.forEach((q, i) => (i % 2 ? left : right).push(q));
+                ids = [...left.reverse(), hub, ...right];
+            }
+            for (const x of ids) placed.add(x);
+            const u = { ids, kids: [], of: id };
+            for (const x of ids) unitOf.set(x, u);
+            const side = (c) => { const ps = k.get(c).parents.map((p) => p.id); const i = ids.findIndex((x) => x !== hub && ps.includes(x)); return i < 0 ? ids.indexOf(hub) : i; };
+            for (const c of kidsOf(ids).sort((a, b) => side(a) - side(b) || born(a) - born(b))) if (!placed.has(c)) u.kids.push(build(c));
+            return u;
+        };
+        const order = [...S].sort((a, b) => gen.get(a) - gen.get(b) || born(a) - born(b));
+        const roots = [];
+        if (lead) roots.push(build(lead.find((x) => S.has(x))));
+        for (const id of order) if (!placed.has(id) && !par(id).length && !k.get(id).partners.some((q) => S.has(q.id) && par(q.id).length)) roots.push(build(id));
+        for (const id of order) if (!placed.has(id)) roots.push(build(id));
+        const blockW = new Map();
+        const kidsW = (u) => u.kids.reduce((sum, c) => sum + blockW.get(c), 0) + Math.max(0, u.kids.length - 1) * UG;
+        const measure = (u) => { for (const c of u.kids) measure(c); const wv = Math.max(unitW(u), kidsW(u)); blockW.set(u, wv); return wv; };
+        const put = (u, x0) => {
+            const wv = blockW.get(u); let x = x0 + (wv - kidsW(u)) / 2;
+            for (const c of u.kids) { put(c, x); x += blockW.get(c) + UG; }
+            const ux = u.align === 'l' ? x0 : u.align === 'r' ? x0 + wv - unitW(u) : x0 + (wv - unitW(u)) / 2;
+            u.ids.forEach((id, i) => cx.set(id, ux + i * (CW + CG) + CW / 2));
+        };
+        for (const u of roots) measure(u);
+        const width = roots.reduce((s2, u) => s2 + blockW.get(u), 0) + Math.max(0, roots.length - 1) * 2 * UG;
+        const lay = (x0 = 0) => { let x = x0; for (const u of roots) { put(u, x); x += blockW.get(u) + 2 * UG; } };
+        /* The order of the blocks, of brothers and sisters, the side of a partner, a couple over its children:
+           the ones that make the lines shortest (couples, parents to children; `line` people's weigh most), a
+           change kept only if strictly shorter, so a tree with nothing to gain keeps birth order. */
+        const pairs = []; const seenP = new Set();
+        for (const id of S) for (const q of k.get(id).partners) { if (!S.has(q.id)) continue; const key2 = [id, q.id].sort().join('|'); if (!seenP.has(key2)) { seenP.add(key2); pairs.push([id, q.id]); } }
+        const kin2 = [...S].filter((id) => par(id).length).map((id) => [id, par(id).map((p) => p.id)]);
+        /* Brothers and sisters of unknown parents: as near each other as a couple. */
+        const sibP = [...S].flatMap((id) => k.get(id).sibs.filter((q) => S.has(q) && id < q).map((q) => [id, q]));
+        const wt = (...ids) => (ids.every((id) => line.has(id)) ? Math.min(...ids.map((id) => (line instanceof Map ? line.get(id) : 12))) : 1);
+        const pulled = pull ? pull.ids.filter((id) => S.has(id)) : [];
+        const cost = () => { lay(); let s = 0;
+            for (const [a, b] of pairs) s += 2 * wt(a, b) * Math.abs(cx.get(a) - cx.get(b));
+            for (const [a, b] of sibP) s += Math.abs(cx.get(a) - cx.get(b));
+            /* Half brothers and sisters kept together, each set under its own parents: interleaved, their lines would cross. */
+            for (const u of mixed) { const keys = u.kids.map((c) => par(c.of).map((p) => p.id).sort().join('|'));
+                s += 400 * (keys.filter((x, i) => i && x !== keys[i - 1]).length - (new Set(keys).size - 1)); }
+            for (const [c, ps] of kin2) s += wt(c) * Math.abs(cx.get(c) - ps.reduce((m, p) => m + cx.get(p), 0) / ps.length);
+            for (const id of pulled) s += 12 * (pull.side === 'r' ? width - cx.get(id) : cx.get(id));
+            return s; };
+        const units = []; const walk = (u) => { units.push(u); u.kids.forEach(walk); }; roots.forEach(walk);
+        const mixed = units.filter((u) => new Set(u.kids.map((c) => par(c.of).map((p) => p.id).sort().join('|'))).size > 1);
+        let cur = cost();
+        const tryAll = (get, set, cands) => { const keep0 = get(); let keep = keep0;
+            for (const c of cands) { if (budget-- <= 0) break; set(c); const s = cost(); if (s < cur - 0.5) { cur = s; keep = c; } }
+            set(keep); return keep !== keep0; };
+        /* A whole branch seen in a mirror: its order, its couples and its alignment reversed, all the way down. */
+        const mirror = (u) => { u.ids.reverse(); u.kids.reverse(); u.align = u.align === 'l' ? 'r' : u.align === 'r' ? 'l' : u.align; u.kids.forEach(mirror); };
+        const local = () => {
+            for (let round = 0, better = true; better && round < 6 && budget > 0; round++) {
+                better = false;
+                if (roots.length > 1) better = tryAll(() => roots.slice(), (o) => roots.splice(0, roots.length, ...o), moves(roots)) || better;
+                for (const u of units) {
+                    if (u.kids.length > 1) better = tryAll(() => u.kids.slice(), (o) => u.kids.splice(0, u.kids.length, ...o), moves(u.kids)) || better;
+                    if (u.ids.length > 1 && !(lead && u.ids.includes(lead[0]))) better = tryAll(() => u.ids.slice(), (o) => u.ids.splice(0, u.ids.length, ...o), [u.ids.slice().reverse()]) || better;
+                    if (blockW.get(u) > unitW(u) + 1) better = tryAll(() => u.align ?? 'c', (al) => { u.align = al; }, ['l', 'r', 'c']) || better;
+                    if (u.kids.length && !(lead && u.ids.includes(lead[0])) && budget-- > 0) { mirror(u); const s = cost(); if (s < cur - 0.5) { cur = s; better = true; } else mirror(u); }
+                }
+            }
+        };
+        /* A few fresh starts from shuffled orders (a fixed seed: the same tree is always drawn the same way); the best kept. */
+        const snap = () => ({ roots: roots.slice(), u: units.map((u) => [u.kids.slice(), u.ids.slice(), u.align]) });
+        const load = (Sn) => { roots.splice(0, roots.length, ...Sn.roots); units.forEach((u, i) => { u.kids.splice(0, u.kids.length, ...Sn.u[i][0]); u.ids.splice(0, u.ids.length, ...Sn.u[i][1]); u.align = Sn.u[i][2]; }); };
+        local(); let top = cur; let topS = snap();
+        let seed = 19; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+        const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } };
+        for (let r = 0; r < 6 && budget > 0 && pairs.length + kin2.length + sibP.length > 2; r++) {
+            load(topS); shuffle(roots); for (const u of units) { if (rnd() < 0.3) shuffle(u.kids); if (rnd() < 0.2 && !(lead && u.ids.includes(lead[0]))) mirror(u); }
+            cur = cost(); local();
+            if (cur < top - 0.5) { top = cur; topS = snap(); }
+        }
+        load(topS);
+        return { width, lay };
+    };
+    /* A PARTNER'S FAMILY BESIDE THEIR OWN (19-12): with a person in the middle, the tree is three parts side by side,
+       as a family chart is drawn: their own family on the left (their parents at its right edge), them, their
+       partners and descendants in the middle, the family of the partner who has one on the right (that partner's
+       parents at its left edge); the rest after. Parts never share a column. */
+    const parts = [];
+    let F = focus && gen.has(focus) ? focus : null;
+    /* A person with no partner (a grandchild): the tree is drawn around their parents' couple. */
+    if (F && !k.get(F).partners.length && k.get(F).parents.length) F = k.get(F).parents.map((p) => p.id).sort((a, b) => k.get(b).parents.length - k.get(a).parents.length)[0];
+    if (F) {
+        const fam = (id) => { const v = k.get(id); return [...[...v.parents, ...v.partners, ...v.children].map((e) => e.id), ...v.sibs]; };
+        const mates = k.get(F).partners.map((e) => e.id);
+        const withFam = mates.filter((q) => k.get(q).parents.length).sort((a, b) => k.get(b).children.length - k.get(a).children.length);
+        const M = withFam[0] ?? null;
+        /* The partners' other partners (a wife's second husband) stand on the far side of her. */
+        const M2 = [...new Set(mates.flatMap((m) => k.get(m).partners.map((e) => e.id).filter((q) => q !== F && !mates.includes(q) && gen.get(q) === gen.get(m))))];
+        const D = new Set([F, ...mates, ...M2]);
+        /* Their descendants, and the partners of those (a grandchild's husband stands by her). */
+        const down = (id) => { for (const c of k.get(id).children) if (!D.has(c.id)) { D.add(c.id); down(c.id);
+            for (const q of k.get(c.id).partners) if (!D.has(q.id) && gen.get(q.id) === gen.get(c.id)) { D.add(q.id); down(q.id); } } };
+        down(F); for (const q of [...mates, ...M2]) down(q);
+        /* Every one else, by family: what a person reaches by parents, partners and children, the middle left out. */
+        const comp = new Map();
+        for (const id of linked) { if (D.has(id) || comp.has(id)) continue; const c = new Set([id]); const todo = [id];
+            while (todo.length) { const x = todo.pop(); for (const y of fam(x)) if (!D.has(y) && !c.has(y)) { c.add(y); todo.push(y); } }
+            for (const x of c) comp.set(x, c); }
+        /* Their own family: their parents' -- or, parents unknown, their brothers' and sisters'. */
+        const ownSide = k.get(F).parents.length ? k.get(F).parents.map((p) => p.id) : k.get(F).sibs;
+        const ofF = ownSide.map((id) => comp.get(id)).find(Boolean) ?? null;
+        const ofM0 = M ? k.get(M).parents.map((p) => comp.get(p.id)).find(Boolean) ?? null : null;
+        const ofM = ofM0 && ofM0 !== ofF ? ofM0 : null;
+        /* The person and their parents weigh most, the forebears above them less: parents beside their child first. */
+        const up = (id, s = new Map(), d = 0) => { if (!s.has(id)) { s.set(id, d <= 1 ? 12 : 3); for (const p of k.get(id).parents) up(p.id, s, d + 1); } return s; };
+        if (ofF) parts.push(arrange(ofF, { line: up(F), pull: { ids: ownSide, side: 'r' } }));
+        const others = mates.filter((q) => q !== M);
+        /* In the middle, the person faces their own family; the partner with one faces theirs. */
+        parts.push(arrange(D, { line: new Set([F, ...mates]), lead: ofM ? [...others, F, M, ...M2] : [F, ...mates, ...M2],
+            pull: ofF && !ofM ? { ids: [F], side: 'l' } : !ofF && ofM ? { ids: [M], side: 'r' } : null }));
+        if (ofM) parts.push(arrange(ofM, { line: up(M), pull: { ids: k.get(M).parents.map((p) => p.id), side: 'l' } }));
+        const rest = new Set(linked.filter((id) => !D.has(id) && comp.get(id) !== ofF && comp.get(id) !== ofM));
+        if (rest.size) parts.push(arrange(rest));
+    } else parts.push(arrange(new Set(linked)));
+    { let x0 = PAD + 8; for (const p of parts) { p.lay(x0); x0 += p.width + 3 * UG; } }
+    const rowY = (g) => TOP + g * (CH + RG);
+    const people = linked.map((id) => ({ id, r: P.get(id), g: gen.get(id), x: cx.get(id) - CW / 2, y: rowY(gen.get(id)) }));
+    const at = new Map(people.map((p) => [p.id, p]));
+    const couples = []; const pairSeen = new Set();
+    /* A REMARRIAGE (19-12): a union of someone who had one before -- the first by its day; undated, an ended one
+       came first; else the one given first. */
+    const yr = (d) => Number(/(\d{4})/.exec(String(d ?? ''))?.[1] ?? NaN);
+    const later = (id, q) => { const v = k.get(id).partners; if (v.length < 2) return false;
+        const rank = (e, i) => [Number.isFinite(yr(e.from)) ? yr(e.from) : e.to ? -1e5 + (Number.isFinite(yr(e.to)) ? yr(e.to) : 0) : 1e5, i];
+        const first = v.map((e, i) => [e, rank(e, i)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1])[0][0];
+        return first.id !== q; };
+    for (const id of linked) for (const q of k.get(id).partners) {
+        const key2 = [id, q.id].sort().join('|'); if (pairSeen.has(key2) || !at.has(q.id)) continue; pairSeen.add(key2);
+        const [a, b] = at.get(id).x < at.get(q.id).x ? [id, q.id] : [q.id, id];
+        const u = unitOf.get(id);
+        couples.push({ a, b, adjacent: u === unitOf.get(q.id) && Math.abs(u.ids.indexOf(id) - u.ids.indexOf(q.id)) === 1, link: q, again: later(id, q.id) || later(q.id, id) });
+    }
+    const sibs = []; for (const id of linked) for (const q of k.get(id).sibs) if (id < q && at.has(q)) sibs.push(at.get(id).x < at.get(q).x ? [id, q] : [q, id]);
+    const fam = new Map();
+    for (const id of linked) { const ps = k.get(id).parents.map((p) => p.id).sort(); if (!ps.length) continue; const key2 = ps.join('|');
+        if (!fam.has(key2)) fam.set(key2, { parents: ps, children: [] });
+        fam.get(key2).children.push({ id, detail: k.get(id).parents.find((p) => p.detail)?.detail ?? null }); }
+    const families = [...fam.values()].map((f) => ({ ...f, children: f.children.sort((a, b) => at.get(a.id).x - at.get(b.id).x) }));
+    const right = Math.max(PAD, ...people.map((p) => p.x + CW));
+    const gens = Array.from({ length: rows.length }, (_, g) => { const ys = (rows[g] ?? []).map((id) => /(\d{4})/.exec(String(P.get(id).fields?.born ?? ''))?.[1]).filter(Boolean).map(Number);
+        return { g, y: rowY(g), from: ys.length ? Math.min(...ys) : null, to: ys.length ? Math.max(...ys) : null }; });
+    return { dims, people, couples, sibs, families, gens, unplaced, width: right + PAD, height: rowY(Math.max(0, rows.length - 1)) + CH + PAD, kin: k };
+}
+/* THE CIRCLE ON A NARROW SCREEN: the same groups, one under the other, a few cards a row: parents above the
+   person, then partner, brothers and sisters, children, the other links; each row reached by a line from the
+   person down a trunk on the left, so no line crosses a card and every line ends at its card. */
+function circleStacked(l, records, center, hide, perRow) {
+    const { CW, CH } = TREE;
+    const PAD = 10; const G = 26; const ROW = CH + 78; const TRUNK = 16;
+    const { P, k } = kinship(l, records);
+    if (!P.has(center)) return null;
+    const v = k.get(center);
+    const groups = [['parents', v.parents.map((e) => e.id)], ['partners', v.partners.map((e) => e.id)], ['siblings', v.siblings], ['children', v.children.map((e) => e.id)]];
+    const byLabel = new Map();
+    for (const e of v.links) { const lb = e.label || '—'; if (!byLabel.has(lb)) byLabel.set(lb, []); if (!byLabel.get(lb).includes(e.id)) byLabel.get(lb).push(e.id); }
+    for (const [lb, ids] of byLabel) groups.push([`label:${lb}`, ids]);
+    const all = groups.filter(([, ids]) => ids.length);
+    const x0 = PAD + TRUNK; const span = perRow * CW + (perRow - 1) * G;
+    const out = []; const labels = []; let y = PAD + 14;
+    const rows = (g, list) => { for (let i = 0; i < list.length; i += perRow) { const part = list.slice(i, i + perRow);
+        const w0 = part.length * CW + (part.length - 1) * G; const xs = x0 + (span - w0) / 2;
+        if (i === 0) labels.push({ group: g, x: xs, y: y - 12 });
+        part.forEach((id, j) => out.push({ id, r: P.get(id), group: g, x: xs + j * (CW + G), y })); y += ROW; } };
+    const shown = all.filter(([g]) => !hide.has(g));
+    const par = shown.find(([g]) => g === 'parents');
+    if (par) rows('parents', par[1]);
+    const centre = { id: center, r: P.get(center), x: x0 + (span - CW) / 2, y };
+    y += ROW;
+    for (const [g, list] of shown) if (g !== 'parents') rows(g, list);
+    return { center: centre, people: out, labels, stacked: true, trunk: PAD + 6, trunk2: x0 + span + 10, groups: all.map(([g, list]) => ({ group: g, count: list.length, hidden: hide.has(g) })),
+        width: x0 + span + TRUNK + PAD, height: y - ROW + CH + PAD + 8 };
+}
+/* THE CIRCLE LAYOUT: one person in the middle and their links around, as a chart reads them: parents above,
+   brothers and sisters on the left and partners on the right on their row, children below; other links (friend,
+   godparent...) further down, a group per label. `hide`: the groups not shown. */
+export function circleLayout(l, records, center, { hide = new Set(), perRow = 0 } = {}) {
+    if (perRow > 0) return circleStacked(l, records, center, hide, perRow);
+    const { CW, CH, PAD } = TREE;
+    const G = 26; const ROW = CH + 78; const GAP = 46;
+    const { P, k } = kinship(l, records);
+    if (!P.has(center)) return null;
+    const v = k.get(center);
+    const groups = [['parents', v.parents.map((e) => e.id)], ['partners', v.partners.map((e) => e.id)], ['children', v.children.map((e) => e.id)], ['siblings', v.siblings]];
+    const byLabel = new Map();
+    for (const e of v.links) { const lb = e.label || '—'; if (!byLabel.has(lb)) byLabel.set(lb, []); if (!byLabel.get(lb).includes(e.id)) byLabel.get(lb).push(e.id); }
+    for (const [lb, ids] of byLabel) groups.push([`label:${lb}`, ids]);
+    const all = groups.filter(([, ids]) => ids.length);
+    const shown = new Map(all.filter(([g]) => !hide.has(g)));
+    const ids = (g) => shown.get(g) ?? [];
+    const rowW = (n) => n * CW + Math.max(0, n - 1) * G;
+    const out = []; const labels = [];
+    const put = (list, group, x0, y) => list.forEach((id, i) => out.push({ id, r: P.get(id), group, x: x0 + i * (CW + G), y }));
+    /* Rows around 0: the person's middle at x 0. */
+    const yMid = ids('parents').length ? ROW : 0;
+    put(ids('parents'), 'parents', -rowW(ids('parents').length) / 2, 0);
+    if (ids('parents').length) labels.push({ group: 'parents', x: -rowW(ids('parents').length) / 2, y: -12 });
+    const sib = ids('siblings'); const par = ids('partners');
+    put(sib, 'siblings', -CW / 2 - GAP - rowW(sib.length), yMid);
+    if (sib.length) labels.push({ group: 'siblings', x: -CW / 2 - GAP - rowW(sib.length), y: yMid - 12 });
+    put(par, 'partners', CW / 2 + GAP, yMid);
+    if (par.length) labels.push({ group: 'partners', x: CW / 2 + GAP, y: yMid - 12 });
+    let y = yMid + ROW;
+    if (ids('children').length) { put(ids('children'), 'children', -rowW(ids('children').length) / 2, y); labels.push({ group: 'children', x: -rowW(ids('children').length) / 2, y: y - 12 }); y += ROW; }
+    /* The other links, a block per label, side by side, a new row when the row is full. */
+    const others = [...shown].filter(([g]) => g.startsWith('label:'));
+    const span = Math.max(rowW(4), CW + 2 * (GAP + rowW(Math.max(sib.length, par.length))));
+    let x = -span / 2; let first = true;
+    for (const [g, list] of others) {
+        const wv = rowW(list.length);
+        if (!first && x + wv > span / 2) { x = -span / 2; y += ROW; }
+        put(list, g, x, y); labels.push({ group: g, x, y: y - 12 });
+        x += wv + GAP; first = false;
+    }
+    const xs = [...out.map((p) => p.x), -CW / 2, ...labels.map((p) => p.x)]; const minX = Math.min(...xs); const maxX = Math.max(...out.map((p) => p.x + CW), CW / 2);
+    const minY = Math.min(0, ...labels.map((p) => p.y - 14)); const maxY = Math.max(yMid + CH, ...out.map((p) => p.y + CH));
+    const dx = PAD - minX; const dy = PAD + 10 - minY;
+    for (const p of [...out, ...labels]) { p.x += dx; p.y += dy; }
+    return { center: { id: center, r: P.get(center), x: -CW / 2 + dx, y: yMid + dy }, people: out, labels, groups: all.map(([g, list]) => ({ group: g, count: list.length, hidden: hide.has(g) })),
+        width: maxX - minX + 2 * PAD, height: maxY - minY + 2 * PAD + 10 };
+}
+
 export function mount(root, { call, words = {}, lang = 'en', people = () => [], picture = () => null, openAttached = null, place: start = null, onPlace = null, onBack = null, actions = null, discuss = null, endings = null } = {}) {
     const w = (k) => words[k] ?? k;
     /* A state's name as shown: a template's own name in the page's words (a list made in another language keeps its data). */
@@ -587,7 +932,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const chip = (k) => (ui[k] ? h('button', { type: 'button', class: 'binder-chip', 'aria-pressed': 'true', 'data-act': `off-${k}`, onclick: () => flip(k) }, w(k === 'mine' ? 'mine' : 'archived'), h('span', { 'aria-hidden': 'true' }, ' ×')) : null);
         return h('div', { class: 'binder-bar' },
             h('h2', {}, l.title), chip('mine'), chip('archived'),
-            h('div', { class: 'binder-seg', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, w(v)))),
+            h('div', { class: 'binder-seg', role: 'group' }, [...['list', 'columns', 'cards'], ...(canMatrix(l) ? ['matrix'] : []), ...(canTree(l) ? ['tree'] : [])].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === view), 'data-view': v, onclick: () => { ui.view = v; paint(); } }, w(v === 'tree' ? 'relations' : v)))),
             l.access === 'write' && !ui.archived ? h('button', { type: 'button', class: 'binder-primary', 'data-act': 'new-item', onclick: () => { ui.mode = 'new-item'; paint(); } }, `+ ${w('new-item')}`) : null,
             h('div', { class: 'binder-pop' }, h('button', { type: 'button', class: 'binder-ghost binder-dots', 'data-act': 'tools', 'aria-haspopup': 'menu', 'aria-expanded': String(ui.open === 'tools'), 'aria-label': w('tools'), title: w('tools'),
                 onclick: () => { ui.open = ui.open === 'tools' ? null : 'tools'; paint(); } }, '…'), menu));
@@ -634,7 +979,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const otherFacts = (l, r) => { const f = facts(l, r, lang).filter((x) => !Object.values(MATRIX_AXES).includes(x.id)); return f.length ? h('span', { class: 'binder-facts' }, f.map((x) => x.text).join(' · ')) : null; };
     const factLine = (l, r, cls = 'binder-facts') => { const f = facts(l, r, lang); return f.length ? h('span', { class: cls }, f.map((x) => x.text).join(' · ')) : null; };
     const leave = () => { ui.open = null; ui.more = false; ui.draft = {}; };
-    const open = (r) => { void soft(ask('get', { id: r.id }).then((d) => { leave(); ui.from = null; ui.record = d; ui.mode = 'record'; paint(); })); };
+    const open = (r) => { if (r) rel.focus = r.id; void soft(ask('get', { id: r.id }).then((d) => { leave(); ui.from = null; ui.record = d; ui.mode = 'record'; paint(); })); };
     /* ITS COURSE, EDITED (#267): a column per date -- the day, a little square where its point is placed,
        its two numbers under it; between two, a dot going there and back at the easing chosen (a click
        changes it); "+" adds a date. One column: its urgency and importance as set, no course. */
@@ -1444,7 +1789,9 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         /* The rest, folded. */
         const field = (f) => {
             const v = r.fields[f.id] ?? '';
-            const input = h('input', { type: f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text', value: String(v), disabled: !can, 'aria-label': f.name, 'data-field': f.id });
+            /* A People list's dates are typed as genealogy knows them (1921, about 1850): a text, not a calendar. */
+            const input = h('input', { type: f.type === 'date' && !canTree(l) ? 'date' : f.type === 'number' ? 'number' : 'text', value: String(v), disabled: !can, 'aria-label': f.name, 'data-field': f.id,
+                ...(f.type === 'date' && canTree(l) ? { placeholder: w('date-hint') } : {}) });
             input.addEventListener('change', () => void soft(ask('edit', { id: r.id, fields: { [f.id]: input.value } })).then(refresh));
             const src = f.type === 'photo' && v ? picture(v) : null;
             return h('label', { class: 'binder-field' }, h('span', {}, f.name), src ? h('img', { src, alt: f.name, class: 'binder-photo' }) : null, input, f.type === 'photo' && v ? star(`field:${f.id}`) : null);
@@ -1454,7 +1801,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             h('button', { type: 'button', class: 'binder-danger binder-small', 'data-act': 'delete-yes', onclick: () => void soft(ask('delete', { id: r.id })).then(() => { ui.record = null; ui.mode = 'list'; return refresh(); }) }, w('delete')),
             h('button', { type: 'button', class: 'binder-text-btn', onclick: () => { sure.hidden = true; } }, w('cancel')));
         const more = h('details', { class: 'binder-more', open: ui.more, ontoggle: (e) => { ui.more = e.currentTarget.open; } }, h('summary', { 'data-act': 'more' }, `⋯ ${w('more')}`),
-            l.fields.length ? h('div', { class: 'binder-fields' }, l.fields.map(field)) : null,
+            l.fields.length ? h('div', { class: 'binder-fields' }, l.fields.filter((f) => f.type !== 'relation' && f.type !== 'dates').map(field)) : null,
             h('div', { class: 'binder-history' }, h('h3', {}, `${w('history')} · ${history.length}`),
                 history.slice().reverse().map((x) => h('div', { class: 'binder-log' }, h('time', {}, stamp(x.at)), `${x.by.name} · ${words[`op-${x.op}`] ?? x.op}${x.op === 'move' && x.change ? ` → ${stateName(x.change.to)}` : ''}`))),
             can ? h('div', { class: 'binder-actions' },
@@ -1473,6 +1820,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             canMatrix(l) ? courseEditor(r, l, can) : null,
             quickActs(r, l, { row: true, comment: () => { const n = root.querySelector('.binder-record textarea[maxlength="2000"]'); n?.scrollIntoView?.({ block: 'center' }); n?.focus?.(); } }),
             about,
+            familyBox(l, r, ui.record.kin, can), datesBox(l, r, ui.record.kin, can),
             whoLine || whoEdit ? h('div', { class: 'binder-who-wrap' }, whoLine, whoEdit) : null,
             attached, addRow, notes, more);
     }
@@ -1501,7 +1849,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         h('button', { type: 'button', class: 'binder-ghost', onclick: () => { states.push({ name: '' }); drawStates(); } }, `+ ${w('add-state')}`));
         const drawFields = () => fieldRows.replaceChildren(...fields.map((f, i) => h('div', { class: 'binder-row binder-edit' },
             h('input', { type: 'text', value: f.name, 'aria-label': w('name'), oninput: (e) => { f.name = e.target.value; } }),
-            h('select', { 'aria-label': w('type'), onchange: (e) => { f.type = e.target.value; } }, TYPES.map((t) => h('option', { value: t, selected: t === f.type }, t))),
+            h('select', { 'aria-label': w('type'), onchange: (e) => { f.type = e.target.value; } }, (canTree(l) ? [...TYPES, 'relation', 'dates'] : TYPES).map((t) => h('option', { value: t, selected: t === f.type }, t))),
             h('button', { type: 'button', class: 'binder-x', 'aria-label': w('delete'), onclick: () => { fields.splice(i, 1); drawFields(); } }, '×'))),
         h('button', { type: 'button', class: 'binder-ghost', onclick: () => { fields.push({ name: '', type: 'text' }); drawFields(); } }, `+ ${w('add-field')}`));
         drawStates(); drawFields();
@@ -1557,6 +1905,528 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                     onclick: () => void soft(ask('edit-list', { list: l.id, title: title.value, states: states.filter((s) => s.name.trim()), fields: fields.filter((f) => f.name.trim()) })).then(() => { ui.mode = 'list'; return refresh(); }) }, w('save'))));
     }
 
+
+    /* ---- RELATIONS: the family tree and the circle (18-12) ---- */
+    /* Kept across repaints, per list: the layout, who is in the middle, the zoom, the groups hidden. */
+    const rel = { list: null, mode: null, focus: null, view: null, hide: new Set(), find: '' };
+    const SVG = 'http://www.w3.org/2000/svg';
+    const sv = (tag, attrs = {}, text = null) => {
+        const e = document.createElementNS ? document.createElementNS(SVG, tag) : document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) e.setAttribute(k, String(v));
+        if (text !== null) e.textContent = text;
+        return e;
+    };
+    const px = (el, k, v) => { el.style?.setProperty(k, `${Math.round(v)}px`); return el; };
+    /* 19-12 (one-glance review): no colour per family line any more -- a bar on every card and a key of six colours
+       made the tree read as a dashboard; the cards are plain, as on a drawing. */
+    const cap = (t) => String(t).charAt(0).toLocaleUpperCase(lang) + String(t).slice(1);
+    const life = (r) => lifeOf(r, words);
+    /* One person on the canvas: a card with its photo, its name, its birth name, its years. */
+    function tcard(l, p, { focus = false, big = false, compact = false } = {}) {
+        /* Compact: the name and its years, nothing else. */
+        const src = compact ? null : imageOf(l, p.r, picture);
+        const el = h('div', { class: `binder-tcard${focus ? ' focus' : ''}${big ? ' big' : ''}${compact ? ' compact' : ''}`, 'data-record': p.id ?? p.r.id, title: p.r.fields?.maiden ? `${p.r.title} (${p.r.fields.maiden})` : p.r.title },
+            src ? h('img', { src, alt: '', class: 'binder-tcard-photo', loading: 'lazy' }) : null,
+            h('span', { class: 'binder-tcard-text' },
+                (p.id ?? p.r.id) === meOf() ? h('span', { class: 'binder-tcard-me' }, w('me-tag')) : null,
+                h('b', { class: 'binder-tcard-name' }, p.r.title),
+                p.r.fields?.maiden && !compact ? h('i', { class: 'binder-tcard-maiden' }, `(${p.r.fields.maiden})`) : null,
+                life(p.r) ? h('span', { class: 'binder-tcard-life' }, life(p.r)) : null));
+        px(px(el, 'left', p.x), 'top', p.y);
+        return el;
+    }
+    /* THE CANVAS: what is drawn, moved by a finger or a mouse (drag; two fingers or Ctrl+wheel zoom), three
+       buttons (−, +, whole). Small enough to fit, it is shown whole and still: nothing to learn. */
+    function canvas(key, inner, W, H, { focus = null, onTap, rows = [], fitAll = false, keep = null, box = TREE, tool = null } = {}) {
+        /* `rows`: where each generation's row starts, for a big tree to open on whole rows. */
+        const vp = h('div', { class: 'binder-tree-vp', 'aria-hidden': 'true' }, inner);
+        px(px(inner, 'width', W), 'height', H);
+        let v = rel.view?.key === key ? rel.view : null;
+        const apply = () => { inner.style?.setProperty('transform', `translate(${v.x}px, ${v.y}px) scale(${v.s})`); hintsFollow(); };
+        const clamp = () => { const vw = vp.clientWidth || 360; const vh = vp.clientHeight || 400; const m = 60;
+            v.x = Math.min(vw - m, Math.max(m - W * v.s, v.x)); v.y = Math.min(vh - m, Math.max(m - H * v.s, v.y)); };
+        const zoomAt = (s, cx, cy) => { const s1 = Math.max(0.25, Math.min(1.6, s)); v.x = cx - (cx - v.x) * (s1 / v.s); v.y = cy - (cy - v.y) * (s1 / v.s); v.s = s1; clamp(); apply(); rel.view = v; };
+        const centreOn = (pt) => { const vw = vp.clientWidth; const vh = vp.clientHeight; v.x = vw / 2 - pt.x * v.s; v.y = vh / 2 - pt.y * v.s;
+            /* A big tree opens with the person's parents' generation whole at the top, and no empty band below. */
+            let from = pt.y - 3 * box.CH; let own;
+            /* A person on the last rows (a grandchild): the frame goes up a row at a time, never a slit with lines into nothing. */
+            const tall = () => Math.min(window.innerHeight * 0.72, 760);
+            let tops = [];
+            /* (A wide screen alone: narrower, the upper rows sit off to the side, the frame would open on an empty band.) */
+            const fill = (t, s) => (vw < 1000 || (H - t) * s + 12 >= tall() * 0.8 ? t : Math.min(t, tops.find((y) => (H - y) * s + 12 <= tall()) ?? t));
+            if (rows.length) { tops = rows.map((y) => y - 24).sort((a, b) => a - b); own = tops.filter((y) => y <= pt.y).at(-1);
+                const t = fill(tops.filter((y) => y < (own ?? -Infinity)).at(-1) ?? own, v.s);
+                if (t !== undefined) { from = t; v.y = 6 - t * v.s; const need = (H - t) * v.s + 12; if (need < vh) px(vp, 'height', need); } }
+            /* The opening view shows the person, their parents and partner whole (their children too when they fit). */
+            if (keep?.must.length) { const L = 8; const R = vw - 8;
+                const span = (list) => [Math.min(...list.map((b) => b.x)), Math.max(...list.map((b) => b.x + box.CW))];
+                let [x0, x1] = span(keep.must);
+                if (keep.more.length) { const [m0, m1] = span([...keep.must, ...keep.more]); if ((R - L) / (m1 - m0) >= Math.min(v.s, 0.72)) [x0, x1] = [m0, m1]; }
+                /* Too wide even small (a phone, parents far apart): the person and partner whole, else the person alone. */
+                let near = false;
+                for (const list of [keep.core ?? [], keep.core?.slice(0, 1) ?? []]) if ((R - L) / (x1 - x0) < 0.55 && list.length) { [x0, x1] = span(list); near = true; }
+                const s1 = Math.max(0.55, Math.min(v.s, (R - L) / (x1 - x0)));
+                if (s1 !== v.s) { v.s = s1; if (rows.length && from !== undefined) { from = fill(from, v.s); v.y = 6 - from * v.s; const need = (H - from) * v.s + 12; px(vp, 'height', Math.min(Math.max(need, 0), Math.min(window.innerHeight * 0.72, 760))); } }
+                v.x = L + (R - L - (x1 - x0) * v.s) / 2 - x0 * v.s;
+                /* Parents out of sight: their row is not opened empty; the frame starts just over the person's, lines going up. */
+                if (near && own !== undefined) { from = own - 40; v.y = 6 - from * v.s; px(vp, 'height', Math.min((H - from) * v.s + 12, Math.min(window.innerHeight * 0.72, 760))); }
+                /* The edges fall between cards where they can: a little slide that cuts fewest, the ones kept whole still whole. */
+                const vh2 = vp.clientHeight || vh; const seenNow = (keep.all ?? []).filter((b) => (b.y + box.CH) * v.s + v.y > 0 && b.y * v.s + v.y < vh2);
+                const cut = (dx) => seenNow.filter((b) => { const a = b.x * v.s + v.x + dx; const z = a + box.CW * v.s; return (a < L && z > L) || (a < R && z > R); }).length;
+                const room = Math.max(0, (R - L - (x1 - x0) * v.s) / 2); let best = 0; let bc = cut(0);
+                for (let dx = -Math.min(room, 80); dx <= Math.min(room, 80); dx += 2) { const c = cut(dx); if (c < bc || (c === bc && Math.abs(dx) < Math.abs(best))) { bc = c; best = dx; } }
+                v.x += best; }
+            clamp(); apply(); hintsMake(); };
+        /* KIN OUT OF SIGHT (19-12): the person's parents (and their partner's) above the frame, their children under
+           it, named, an arrow pointing where they are; a tap brings them in sight. Made once, at opening (nothing jumps
+           while the map moves); a hint fades while those it names are in sight. Outside the frame: it covers nothing. */
+        const above = h('div', { class: 'binder-tree-hints above' }); const below = h('div', { class: 'binder-tree-hints below' });
+        let hints = [];
+        const sightOf = () => { const vw = vp.clientWidth || 360; const vh = vp.clientHeight || 400; const L = 0;
+            return (b) => b.x * v.s + v.x >= L - 4 && (b.x + box.CW) * v.s + v.x <= vw + 4 && b.y * v.s + v.y >= -4 && (b.y + box.CH) * v.s + v.y <= vh + 4; };
+        /* Where they are: the frame edge that hides them. */
+        const arrowTo = (list) => { const vw = vp.clientWidth || 360; const vh = vp.clientHeight || 400; const L = 0;
+            const x0 = Math.min(...list.map((b) => b.x * v.s + v.x)); const x1 = Math.max(...list.map((b) => (b.x + box.CW) * v.s + v.x));
+            const y0 = Math.min(...list.map((b) => b.y * v.s + v.y)); const y1 = Math.max(...list.map((b) => (b.y + box.CH) * v.s + v.y));
+            const hx = x0 < L - 4 ? -1 : x1 > vw + 4 ? 1 : 0; const hy = y0 < -4 ? -1 : y1 > vh + 4 ? 1 : 0;
+            return { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' }[`${hx},${hy}`] ?? '•'; };
+        const hintsMake = (extra = [], only = false) => { above.replaceChildren(); below.replaceChildren(); hints = []; if (!keep) return;
+            const seen = sightOf();
+            /* The whole tree (only): how many on each side, nothing else -- the person's kin are for the opening. */
+            const groups = only ? [] : [...(keep.away ?? []).map((g) => ({ ...g, bar: above })), ...(keep.kids ? [{ ...keep.kids, bar: below }] : [])];
+            const vw = vp.clientWidth || 360; const sideOf = (b) => { const c = (b.x + box.CW / 2) * v.s + v.x; return c < vw * 0.3 ? 'l' : c > vw * 0.7 ? 'r' : 'm'; };
+            const parts = [...groups.flatMap((g) => ['l', 'm', 'r'].map((sd) => ({ ...g, side: sd, list: g.list.filter((b) => !seen(b) && sideOf(b) === sd) }))), ...extra];
+            for (const g of parts) { const list = g.list; if (!list.length) continue;
+                const arrow = h('span', { class: 'arr', 'aria-hidden': 'true' }); const names = g.count ?? list.map((b) => b.r.title).join(' · ');
+                const el = h('button', { type: 'button', class: `binder-tree-hint ${g.side}`, title: g.title, 'aria-label': `${g.title} : ${names}`,
+                    onclick: () => { const vw = vp.clientWidth; const vh = vp.clientHeight;
+                        const mx = list.reduce((m, b) => m + b.x + box.CW / 2, 0) / list.length; const my = list.reduce((m, b) => m + b.y + box.CH / 2, 0) / list.length;
+                        v.x = vw / 2 - mx * v.s; v.y = vh / 2 - my * v.s; clamp(); apply(); rel.view = v; } }, ...(g.side === 'r' ? [g.label ? h('span', { class: 'lbl' }, g.label) : null, h('span', { class: 'who' }, names), arrow] : [arrow, g.label ? h('span', { class: 'lbl' }, g.label) : null, h('span', { class: 'who' }, names)]));
+                el.style?.setProperty('font-size', `${Math.max(10, Math.round(15 * v.s))}px`); /* the cards' own size, as drawn */
+                g.bar.append(el); hints.push({ el, arrow, list }); }
+            hintsFollow(); };
+        function hintsFollow() { if (!hints.length) return; const seen = sightOf();
+            for (const x of hints) { const all = x.list.every(seen); x.el.toggleAttribute?.('data-seen', all); if (!all) x.arrow.textContent = arrowTo(x.list); } }
+        const fit = () => {
+            const vw = vp.clientWidth || 360; const free = Math.min(window.innerHeight * 0.72, 760);
+            const keep = 16; /* the zoom buttons are under the frame (19-12: on every screen, over no card) */
+            if (fitAll && Math.min(1, (vw - keep) / W) >= 0.72) { vp.toggleAttribute?.('data-still', true); const room = vw - keep; const s1 = Math.min(1, room / W); v = { key, s: s1, x: 0, y: 0 }; px(vp, 'height', H * s1 + 24); /* whole: every card in sight from the start */ v.x = Math.max(8, (room - W * s1) / 2); v.y = 12; clamp(); apply(); rel.view = v; return; }
+            const s = Math.min(1, vw / W, free / H);
+            const still = s >= 0.72;
+            vp.toggleAttribute?.('data-still', still);
+            if (still) { px(vp, 'height', H * s + 2); v = { key, s, x: (vw - W * s) / 2, y: 0 }; apply(); rel.view = v; return; }
+            const phone = vw < 560;
+            /* A small tree, or a circle: opened whole, to the width (a finger zooms in); a big tree: on its person, readable. */
+            /* The zoom buttons keep a column of their own on the right: no card under them. */
+            v = { key, s: phone ? 0.8 : 0.9, x: 0, y: 0 };
+            /* No empty paper under a tree shorter than the screen. */
+            px(vp, 'height', Math.min(free, H * v.s + 24));
+            if (focus) centreOn(focus); else { v.x = (vw - W * v.s) / 2; v.y = 8; clamp(); apply(); }
+            rel.view = v;
+        };
+        const tools = h('div', { class: 'binder-tree-tools' }, tool,
+            h('button', { type: 'button', 'data-act': 'zoom-out', 'aria-label': w('zoom-out'), title: w('zoom-out'), onclick: () => zoomAt(v.s / 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '−'),
+            h('button', { type: 'button', 'data-act': 'zoom-in', 'aria-label': w('zoom-in'), title: w('zoom-in'), onclick: () => zoomAt(v.s * 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '+'),
+            h('button', { type: 'button', 'data-act': 'zoom-fit', 'aria-label': w('zoom-fit'), title: w('zoom-fit'), onclick: () => whole() }, '⤢'));
+        /* THE WHOLE TREE, READABLE (19-12): whole if it stays readable; too big, every generation in height at a size
+           one reads, on the person, the rest a slide away. */
+        const whole = () => { const vw = vp.clientWidth; const free = Math.min(window.innerHeight * 0.72, 760);
+            const sAll = Math.min(1, vw / W, free / H);
+            if (sAll >= 0.4) { v.s = sAll; px(vp, 'height', Math.min(free, H * v.s + 24)); v.x = (vw - W * v.s) / 2; v.y = 12; }
+            else { v.s = Math.max(0.5, Math.min(1, free / H)); px(vp, 'height', Math.min(free, H * v.s + 24)); v.y = 12;
+                /* Slid to where most cards are in sight whole (no empty generation at the top), the person's side first. */
+                const all = keep?.all ?? []; const at0 = focus ? vw / 2 - focus.x * v.s : 8; let bx = at0; let bn = -1;
+                /* The person stays in sight whole; around them, the slide that shows most people whole. */
+                const fx0 = focus ? focus.x - box.CW / 2 : null;
+                for (let x = Math.min(8, vw - W * v.s); x <= 8; x += 12) { if (fx0 !== null && (fx0 * v.s + x < 80 || (fx0 + box.CW) * v.s + x > vw - 8)) continue;
+                    const n = all.filter((b) => b.x * v.s + x >= 0 && (b.x + box.CW) * v.s + x <= vw).length;
+                    if (n > bn || (n === bn && Math.abs(x - at0) < Math.abs(bx - at0))) { bn = n; bx = x; } }
+                v.x = all.length ? bx : at0; }
+            clamp(); apply();
+            /* Not whole: how many more on each side, a tap slides there. */
+            const out = (sd) => (keep?.all ?? []).filter((b) => (sd === 'l' ? b.x * v.s + v.x < 0 : (b.x + box.CW) * v.s + v.x > vw));
+            hintsMake(['l', 'r'].map((sd) => ({ side: sd, bar: above, list: out(sd), title: w('more-people').replace('{n}', out(sd).length), count: w('more-people').replace('{n}', out(sd).length) })), true);
+            rel.view = v; };
+        const wrap = h('div', { class: 'binder-tree-wrap' }, above, vp, below, tools);
+        /* tap-ok: a finger that moves pans, two pinch; a tap without moving opens the card under it. */
+        const pts = new Map(); let moved = false; let pinch = null; let downOn = null;
+        vp.addEventListener('pointerdown', (e) => { downOn = e.target instanceof Element ? e.target.closest('.binder-tcard') : null; if (vp.hasAttribute?.('data-still') && e.pointerType !== 'mouse') { pts.clear(); moved = false; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); return; }
+            pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (pts.size === 1) moved = false;
+            if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: v.s }; } });
+        vp.addEventListener('pointermove', (e) => {
+            const p = pts.get(e.pointerId); if (!p || !v) return;
+            if (vp.hasAttribute?.('data-still')) { if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) moved = true; return; }
+            const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+            if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 8) { if (!moved) { try { vp.setPointerCapture(e.pointerId); } catch { /* ok */ } } moved = true; }
+            if (pts.size >= 2 && pinch) { const [a, b] = [...pts.values()]; const r = vp.getBoundingClientRect(); zoomAt(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); return; }
+            if (moved) { v.x += dx; v.y += dy; clamp(); apply(); rel.view = v; }
+        });
+        const end = (e) => {
+            const p = pts.get(e.pointerId); pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+            if (e.type === 'pointerup' && p && !moved && pts.size === 0) {
+                const card = downOn ?? (e.target instanceof Element ? e.target.closest('.binder-tcard') : null);
+                if (card) onTap?.(card.dataset.record);
+            }
+        };
+        vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
+        vp.addEventListener('wheel', (e) => { if (!v || vp.hasAttribute?.('data-still')) return; e.preventDefault(); const r = vp.getBoundingClientRect();
+            if (e.ctrlKey || e.metaKey) zoomAt(v.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top); else { v.x -= e.deltaX; v.y -= e.deltaY; clamp(); apply(); rel.view = v; } }, { passive: false });
+        requestAnimationFrame(() => { if (!vp.isConnected) return; if (v && v.key === key) { const vw = vp.clientWidth; const s = Math.min(1, vw / W, Math.min(window.innerHeight * 0.72, 760) / H);
+            if (s >= 0.72) fit(); else { px(vp, 'height', Math.min(window.innerHeight * 0.72, 760, H * v.s + 24)); apply(); } } else fit(); });
+        return { wrap, centreOn: (pt) => { if (v) centreOn(pt); } };
+    }
+    /* Who is in the middle (circle) or in sight first (a phone): the card last opened in this list, else the last changed. */
+    /* The tree opens on the person reading it, where the list knows their card; else on the card last changed. */
+    const meOf = () => ui.data?.list?.me ?? null;
+    const focusOf = (records, ids) => (ids.includes(rel.focus) ? rel.focus : ids.includes(meOf()) ? meOf() : [...records].filter((r) => ids.includes(r.id)).sort((a, b) => String(b.changed ?? '').localeCompare(String(a.changed ?? '')))[0]?.id ?? null);
+    /* "Centre on…": a name typed, the people it matches; one picked goes in the middle. */
+    function finder(records, ids, go) {
+        const box2 = h('div', { class: 'binder-tree-find' });
+        const out = h('div', { class: 'binder-tree-found', role: 'listbox', 'aria-label': w('centre-on') });
+        const input = h('input', { type: 'search', placeholder: `${w('centre-on')}…`, 'aria-label': w('centre-on'), value: rel.find, autocomplete: 'off' });
+        const show = () => {
+            const q = input.value.trim().toLowerCase(); rel.find = input.value;
+            out.replaceChildren(...(q ? records.filter((r) => ids.includes(r.id) && r.title.toLowerCase().includes(q)).slice(0, 5)
+                .map((r) => h('button', { type: 'button', role: 'option', class: 'binder-tree-hit', onclick: () => { rel.find = ''; go(r.id); } }, r.title, life(r) ? h('small', {}, ` ${life(r)}`) : null)) : []));
+        };
+        input.addEventListener('input', show); show();
+        box2.append(input, out);
+        return box2;
+    }
+    /* THE TREE, AS A LIST (keyboard, screen reader): each family from its eldest, a couple on one line, its
+       children nested; every name opens its card. Hidden from sight until it holds the focus. */
+    function outline(l, t) {
+        const k = t.kin; const P = new Map(t.people.map((p) => [p.id, p.r])); const done = new Set();
+        const btn = (id) => h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(P.get(id)) }, [P.get(id).title, life(P.get(id))].filter(Boolean).join(', '));
+        const item = (id) => {
+            done.add(id);
+            const partners = k.get(id).partners.filter((q) => P.has(q.id));
+            for (const q of partners) done.add(q.id);
+            const kids = [...new Set([id, ...partners.map((q) => q.id)].flatMap((x) => k.get(x).children.map((c) => c.id)))].filter((c) => P.has(c) && !done.has(c));
+            return h('li', {}, btn(id), ...partners.map((q) => h('span', {}, ` ${w('with')} `, btn(q.id))),
+                kids.length ? h('ul', {}, kids.map((c) => (done.has(c) ? null : item(c)))) : null);
+        };
+        const roots = t.people.filter((p) => !k.get(p.id).parents.length && !k.get(p.id).partners.some((q) => k.get(q.id).parents.length)).sort((a, b) => a.g - b.g || a.x - b.x);
+        const lis = []; for (const p of roots) if (!done.has(p.id)) lis.push(item(p.id));
+        for (const p of t.people) if (!done.has(p.id)) lis.push(item(p.id));
+        return h('nav', { class: 'binder-tree-outline', 'aria-label': w('tree-list') }, h('h3', {}, w('tree-list')), h('ul', {}, lis));
+    }
+    /* THE DISPLAY STYLE (19-12): Détaillé (cards) or Compact (small boxes, as drawn by hand); a person's choice
+       for each binder, kept on this device; Détaillé until they choose -- a big tree only suggests Compact, once. */
+    const styleKey = (l, what) => `binder.tree.${what}.${(people() || []).find((p) => p.me)?.id ?? 'me'}.${l.id}`;
+    const store = (k2, v2) => { try { if (v2 === undefined) return globalThis.localStorage?.getItem(k2) ?? null; globalThis.localStorage?.setItem(k2, v2); } catch { /* private mode */ } return null; };
+    const COMPACT_OFFER = 40;
+    function asFamily(l, records) {
+        const kin0 = kinship(l, records).k;
+        const compact = store(styleKey(l, 'style')) === 'compact';
+        const t = treeLayout(l, records, { compact, focus: focusOf(records, [...kin0.keys()].filter((id) => { const v = kin0.get(id); return v.parents.length || v.partners.length || v.children.length || v.sibs.length; })) });
+        const { CW, CH, CG, RG } = t.dims;
+        const inner = h('div', { class: 'binder-tree-canvas' });
+        const svg = sv('svg', { width: t.width, height: t.height, viewBox: `0 0 ${t.width} ${t.height}`, class: 'binder-tree-lines' });
+        const at = new Map(t.people.map((p) => [p.id, p]));
+        /* No names nor bands for the generations (19-12, the owner's choice): the rows say it alone, as on a drawing. */
+        const rows = t.people.length > 12 ? t.gens.map((g) => g.y + 4) : [];
+        const midY = (p) => p.y + CH / 2;
+        /* The kinds of line drawn, each said once in the key under the tree. */
+        const kinds = new Set();
+        /* An ended union: the line kept, crossed by two short strokes, as genealogy writes a divorce. */
+        const cut = (x, y) => sv('path', { d: `M${x - 5} ${y + 7} L${x - 1} ${y - 7} M${x + 1} ${y + 7} L${x + 5} ${y - 7}`, class: 'bt-cut' });
+        for (const c of t.couples) {
+            const a = at.get(c.a); const b = at.get(c.b); const y = midY(a);
+            /* Ended by a death is no separation: no strokes then. */
+            const died = Math.min(...[c.a, c.b].map((id) => Number(/(\d{4})/.exec(String(at.get(id).r.fields?.died ?? ''))?.[1] ?? Infinity)));
+            const endY = Number(/(\d{4})/.exec(String(c.link.to ?? ''))?.[1] ?? NaN);
+            const end = !!c.link.to && !(died <= endY); const cls = `bt-couple${c.again ? ' again' : ''}`;
+            if (c.again) kinds.add('again'); if (end) kinds.add('ended');
+            if (c.adjacent) {
+                svg.append(sv('line', { x1: a.x + CW, y1: y, x2: b.x, y2: y, class: cls }));
+                const mx = (a.x + CW + b.x) / 2;
+                const rings = c.link.detail === 'married' || c.link.detail === 'civil';
+                /* Left of the rings and of the children's line, which starts in the middle. */
+                if (end) svg.append(cut(a.x + CW + (rings ? Math.min(7, (CG / 2 - 10) / 2) : 7), y));
+                /* Where the children's line leaves a dashed line, a short plain piece: the joint is not lost in the dashes. */
+                if (c.again && !rings) svg.append(sv('line', { x1: mx - 6, y1: y, x2: mx + 6, y2: y, class: 'bt-couple' }));
+                if (rings) { kinds.add(c.link.detail);
+                    svg.append(sv('circle', { cx: mx - 4, cy: y, r: 6, class: 'bt-ring bt-ring-a' }));
+                    if (c.link.detail === 'married') svg.append(sv('circle', { cx: mx + 4, cy: y, r: 6, class: 'bt-ring' }));
+                }
+                /* The year they married; its end is in the card (a "1973–1978" did not fit between two cards). */
+                const when = yearOf(c.link.from, words);
+                if (when) svg.append(sv('text', { x: mx, y: y - 13, class: 'bt-when', 'text-anchor': 'middle' }, when));
+            } else {
+                const top = a.y - 6;
+                svg.append(sv('path', { d: `M${a.x + CW / 2} ${a.y} Q${(a.x + b.x + CW) / 2} ${top - 40} ${b.x + CW / 2} ${b.y}`, class: `${cls} bt-arc` }));
+                if (end) svg.append(cut((a.x + b.x + CW) / 2, (a.y + top - 40) / 2));
+            }
+        }
+        /* Brothers and sisters whose parents are not known: a dotted bar over them, no line going up. */
+        for (const [x, y] of t.sibs ?? []) { const a = at.get(x); const b = at.get(y); if (a.y !== b.y) continue;
+            const top = a.y - (compact ? 10 : 14); kinds.add('sibling');
+            svg.append(sv('path', { d: `M${a.x + CW / 2} ${a.y} V${top} H${b.x + CW / 2} V${b.y}`, class: 'bt-sib' })); }
+        /* Each family's line in its own lane where two would run side by side in one gap; of the orders of the lanes,
+           the one where fewest lines cross (a line reaching far above, the short drops under it). */
+        const loX = (f) => Math.min(...[...f.parents, ...f.children.map((c) => c.id)].map((id) => at.get(id)?.x ?? Infinity));
+        t.families.sort((a, b) => loX(a) - loX(b));
+        const gaps = new Map();
+        for (const f of t.families) { const ps = f.parents.map((id) => at.get(id)).filter(Boolean); if (!ps.length) continue;
+            const ax = ps.reduce((s2, p) => s2 + p.x + CW / 2, 0) / ps.length; const kids = f.children.map((c) => at.get(c.id)?.x + CW / 2).filter(Number.isFinite);
+            const xs = [ax, ...kids]; f.span = { ax, kids, lo: Math.min(...xs), hi: Math.max(...xs) };
+            const y = ps[0].y; if (!gaps.has(y)) gaps.set(y, []); gaps.get(y).push(f); }
+        const crossings = (list) => { let n = 0;
+            for (const A of list) for (const B of list) { if (A === B || A.span.hi - A.span.lo < 1) continue;
+                const inA = (x) => x > A.span.lo + 1 && x < A.span.hi - 1;
+                if (B.lane > A.lane && inA(B.span.ax)) n += 1;
+                if (B.lane < A.lane) n += B.span.kids.filter(inA).length; }
+            return n; };
+        const perms2 = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms2([...a.slice(0, i), ...a.slice(i + 1)]).map((q) => [x, ...q])));
+        for (const list of gaps.values()) {
+            const groups = []; let hi = -Infinity;
+            for (const f of list) { if (f.span.lo < hi - 6 && groups.length) groups.at(-1).push(f); else groups.push([f]); hi = Math.max(hi, f.span.hi); }
+            for (const g of groups) {
+                g.forEach((f, i) => { f.lane = Math.min(i, 3); });
+                if (g.length < 2 || g.length > 4) continue;
+                let best = crossings(g); let pick = g;
+                for (const o of perms2(g)) { o.forEach((f, i) => { f.lane = i; }); const c = crossings(g); if (c < best) { best = c; pick = o; } }
+                pick.forEach((f, i) => { f.lane = i; });
+            }
+        }
+        t.families.forEach((f) => {
+            const ps = f.parents.map((id) => at.get(id)).filter(Boolean); if (!ps.length) return;
+            const pair = ps.length === 2 && t.couples.some((c) => c.adjacent && [c.a, c.b].sort().join('|') === f.parents.join('|'));
+            const ax = ps.reduce((s, p) => s + p.x + CW / 2, 0) / ps.length;
+            /* From under the rings, or from the couple's line itself where none is drawn. */
+            const link = pair ? t.couples.find((c) => [c.a, c.b].sort().join('|') === f.parents.join('|'))?.link : null;
+            const ay = pair ? midY(ps[0]) + (link?.detail === 'married' || link?.detail === 'civil' ? 7 : 0) : Math.max(...ps.map((p) => p.y + CH));
+            const bus = ps[0].y + CH + RG * 0.32 + (f.lane ?? 0) * RG * 0.2; const halos = []; const lines = [];
+            for (const c of f.children) {
+                const ch = at.get(c.id); if (!ch) continue;
+                const cx = ch.x + CW / 2; const r = Math.min(10, Math.abs(cx - ax) / 2);
+                const turn = cx === ax ? `V${ch.y}` : `V${bus - r} Q${ax} ${bus} ${ax + Math.sign(cx - ax) * r} ${bus} H${cx - Math.sign(cx - ax) * r} Q${cx} ${bus} ${cx} ${bus + r} V${ch.y}`;
+                const step = c.detail === 'adoptive' || c.detail === 'step'; if (step) kinds.add('step');
+                /* Under each line a halo of paper: where one family's line must cross another's, one passes over, plainly. */
+                if (cx !== ax) halos.push(sv('path', { d: `M${ax + Math.sign(cx - ax) * (r + 4)} ${bus} H${cx - Math.sign(cx - ax) * (r + 4)}`, class: 'bt-halo' }));
+                lines.push(sv('path', { d: `M${ax} ${ay} ${turn}`, class: `bt-child${step ? ' step' : ''}` }));
+            }
+            /* A family's halos under all of its own lines: they cut another family's, never a brother's. */
+            svg.append(...halos, ...lines);
+        });
+        const ids = t.people.map((p) => p.id);
+        const fid = focusOf(records, ids); const fp = fid ? at.get(fid) : null;
+        /* The person in sight first is marked only where the tree is too big to see whole: a small one stays plain. */
+        const big = t.people.length > 12;
+        inner.append(svg, ...t.people.map((p) => tcard(l, p, { focus: (big || compact) && p.id === fid, compact })));
+        /* The partner a person has most children with: the one kept beside them when the screen is narrow. */
+        const shared = (q) => kin0.get(q).children.filter((c) => kin0.get(fid).children.some((d) => d.id === c.id)).length;
+        const setStyle = (v2) => { store(styleKey(l, 'style'), v2); store(styleKey(l, 'offer'), 'done'); rel.view = null; paint(); };
+        const tool = h('div', { class: 'binder-tree-style', role: 'group', 'aria-label': w('tree-style') },
+            ['compact', 'detailed'].map((v2) => h('button', { type: 'button', 'data-act': `style-${v2}`, 'aria-pressed': String((v2 === 'compact') === compact), onclick: () => setStyle(v2) }, w(`style-${v2}`))));
+        /* A big tree: Compact suggested, once (answered, never again); it never changes by itself. */
+        const offer = !compact && t.people.length > COMPACT_OFFER && !store(styleKey(l, 'offer')) ? h('p', { class: 'binder-tree-offer', role: 'status' }, w('compact-offer'),
+            h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'offer-compact', onclick: () => setStyle('compact') }, w('style-try')),
+            h('button', { type: 'button', class: 'binder-text-btn binder-small', 'data-act': 'offer-no', onclick: () => { store(styleKey(l, 'offer'), 'done'); paint(); } }, w('style-no'))) : null;
+        const cv = canvas(`family|${l.id}|${compact ? 'c' : 'd'}|${t.width}|${t.height}`, inner, t.width, t.height, { rows, box: t.dims, tool, fitAll: !big, keep: fp ? (() => { const kv = kinship(l, records).k.get(fid); const near = [fid, ...kv.parents.map((e) => e.id), ...kv.partners.map((e) => e.id)];
+            return { must: near.map((id) => at.get(id)).filter(Boolean), more: kv.children.map((e) => at.get(e.id)).filter(Boolean),
+                core: [fid, ...kv.partners.map((e) => e.id).sort((a, b) => shared(b) - shared(a)).slice(0, 1)].map((id) => at.get(id)).filter(Boolean),
+                away: [fid, ...kv.partners.map((e) => e.id).sort((a, b) => shared(b) - shared(a)).slice(0, 1)].map((id) => ({ title: w('parents-of').replace('{name}', records.find((r) => r.id === id)?.title ?? ''),
+                    label: w('parents-of').replace('{name}', records.find((r) => r.id === id)?.title ?? ''),
+                    list: kin0.get(id).parents.map((e) => at.get(e.id)).filter(Boolean) })),
+                kids: { title: w('children-of').replace('{name}', fp.r.title), label: w('children-of').replace('{name}', fp.r.title), list: kv.children.map((e) => at.get(e.id)).filter(Boolean) }, all: t.people }; })() : null, focus: fp ? { x: fp.x + CW / 2, y: fp.y + CH / 2 } : null, onTap: (id) => { rel.focus = id; open(records.find((r) => r.id === id)); } });
+        /* THE KEY (19-12): each kind of line in the tree that is not plain, drawn as it is drawn there (a plain couple's
+           line and a child's go without saying). */
+        const key = (kind) => { const k2 = sv('svg', { width: 34, height: 14, viewBox: '0 0 34 14', class: 'bt-key', 'aria-hidden': 'true' });
+            if (kind === 'sibling') k2.append(sv('line', { x1: 2, y1: 7, x2: 32, y2: 7, class: 'bt-sib' }));
+            else if (kind === 'step') k2.append(sv('line', { x1: 1, y1: 7, x2: 33, y2: 7, class: 'bt-child step' }));
+            else { k2.append(sv('line', { x1: 1, y1: 7, x2: 33, y2: 7, class: `bt-couple${kind === 'again' ? ' again' : ''}` })); if (kind === 'ended') k2.append(cut(17, 7));
+                if (kind === 'married' || kind === 'civil') { k2.append(sv('circle', { cx: 13, cy: 7, r: 5.5, class: 'bt-ring bt-ring-a' })); if (kind === 'married') k2.append(sv('circle', { cx: 21, cy: 7, r: 5.5, class: 'bt-ring' })); } }
+            return h('span', {}, k2, w(`legend-${kind}`)); };
+        /* The rings are said only along with another kind: alone, a tree needs no key. */
+        const odd = ['again', 'ended', 'step', 'sibling'].filter((x) => kinds.has(x));
+        const shown = odd.length ? [...['married', 'civil'].filter((x) => kinds.has(x)), ...odd] : [];
+        /* On a phone the key is folded (a tap opens it): the tree first. */
+        const legend = shown.length ? h('details', { class: 'binder-tree-key', ...((globalThis.innerWidth ?? 1000) >= 600 ? { open: '' } : {}) },
+            h('summary', {}, w('legend-lines')), h('p', { class: 'binder-tree-legend' }, shown.map(key))) : null;
+        /* FRIENDS APART (19-12): someone outside the tree with a link (a friend, a neighbour) is not a relative waiting
+           for a place: their own group, by what they are, folded on a phone; only the others are "not placed yet". */
+        const chip = (r) => h('button', { type: 'button', class: 'binder-chip binder-unplaced-chip', onclick: () => open(r) }, r.title);
+        const byLabel = new Map(); const lone = [];
+        for (const r of t.unplaced) { const lb = kin0.get(r.id)?.links.find((e) => e.label)?.label ?? (kin0.get(r.id)?.links.length ? '—' : null);
+            if (lb === null) lone.push(r); else { const key2 = cap(lb); if (!byLabel.has(key2)) byLabel.set(key2, []); byLabel.get(key2).push(r); } }
+        const friendsN = t.unplaced.length - lone.length;
+        const friends = friendsN ? h('details', { class: 'binder-tree-friends binder-tree-aside', ...((globalThis.innerWidth ?? 1000) >= 600 ? { open: '' } : {}) },
+            h('summary', {}, `${w('friends-group')} · ${friendsN}`),
+            [...byLabel].map(([lb, list]) => h('div', { class: 'binder-friends-row' }, h('span', { class: 'binder-kin-name' }, lb), h('div', { class: 'binder-unplaced-row' }, list.map(chip))))) : null;
+        const aside = lone.length ? h('section', { class: 'binder-unplaced binder-tree-aside' }, h('h3', {}, `${w('not-placed')} · ${lone.length}`),
+            h('div', { class: 'binder-unplaced-row' }, lone.map(chip)),
+            h('p', { class: 'binder-dim binder-small' }, w('not-placed-hint'))) : null;
+        if (!t.people.length) return h('div', { class: 'binder-tree' }, h('p', { class: 'binder-tree-empty' }, w('tree-empty')), aside);
+        return h('div', { class: 'binder-tree' }, top2(big ? finder(records, ids, (id) => { rel.focus = id; rel.view = null; paint(); }) : null),
+            big && fp ? h('p', { class: 'binder-tree-centre' }, `${w('centred-on')} `, h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(fp.r) }, fp.r.title)) : null,
+            cv.wrap, offer, legend, outline(l, t), friends, aside);
+    }
+    const groupName = (g) => cap(g.startsWith('label:') ? g.slice(6) : w(g === 'partners' ? 'partner' : g));
+    function asCircle(l, records) {
+        const { CW, CH } = TREE;
+        const { k } = kinship(l, records);
+        const ids = records.filter((r) => !r.archived).map((r) => r.id);
+        const linked = ids.filter((id) => { const v = k.get(id); return v.parents.length || v.partners.length || v.children.length || v.links.length || v.sibs.length; });
+        const centre = focusOf(records, linked.length ? linked : ids);
+        if (!centre) return h('div', { class: 'binder-tree' }, h('p', { class: 'binder-tree-empty' }, w('tree-empty')));
+        /* Wide enough for the chart at a readable size: the chart; else the rows, fitted to the width (19-12). */
+        const rw = root.clientWidth || globalThis.innerWidth || 1200; const room = rw - 40;
+        const wide = circleLayout(l, records, centre, { hide: rel.hide });
+        const c = wide && room / wide.width < 0.72 ? circleLayout(l, records, centre, { hide: rel.hide, perRow: Math.max(1, Math.floor((room / 0.72 - 36 + 26) / (TREE.CW + 26))) }) : wide;
+        const inner = h('div', { class: 'binder-tree-canvas' });
+        const svg = sv('svg', { width: c.width, height: c.height, viewBox: `0 0 ${c.width} ${c.height}`, class: 'binder-tree-lines' });
+        const cx = c.center.x + CW / 2; const cy = c.center.y + CH / 2;
+        const v = k.get(centre);
+        for (const p of c.people) {
+            const px0 = p.x + CW / 2; const py0 = p.y + CH / 2;
+            let d;
+            /* Stacked: family rows down a trunk on the left, other links (dotted) down their own on the right. */
+            if (c.stacked && p.group !== 'parents') d = `M${cx} ${c.center.y + CH} V${c.center.y + CH + 18} H${p.group.startsWith('label:') ? c.trunk2 : c.trunk} V${p.y - 30} H${px0} V${p.y}`;
+            else if (p.group === 'parents') d = `M${cx} ${c.center.y} V${c.center.y - 30} H${px0} V${p.y + CH}`;
+            else if (p.group === 'children') d = `M${cx} ${c.center.y + CH} V${p.y - 30} H${px0} V${p.y}`;
+            else if (p.group === 'siblings' || p.group === 'partners') d = `M${p.group === 'siblings' ? c.center.x : c.center.x + CW} ${cy} H${p.group === 'siblings' ? p.x + CW : p.x}`;
+            else { /* Round the children's row, never across a card: down, out to the left of everyone, down, in. */
+                const left = Math.min(...c.people.filter((q) => !q.group.startsWith('label:') && q.group !== 'parents').map((q) => q.x), c.center.x) - 18;
+                d = `M${cx} ${c.center.y + CH} V${c.center.y + CH + 18} H${left} V${p.y - 18} H${px0} V${p.y}`; }
+            const step = p.group === 'parents' ? v.parents.find((e) => e.id === p.id)?.detail : p.group === 'children' ? v.children.find((e) => e.id === p.id)?.detail : null;
+            svg.append(sv('path', { d, class: `bt-child${p.group.startsWith('label:') ? ' bt-other' : ''}${step === 'adoptive' || step === 'step' ? ' step' : ''}` }));
+            if (c.stacked && p.group === 'partners' && v.partners.find((x) => x.id === p.id)?.detail === 'married') svg.append(sv('circle', { cx: px0 - 4, cy: p.y - 14, r: 6, class: 'bt-ring bt-ring-a' }), sv('circle', { cx: px0 + 4, cy: p.y - 14, r: 6, class: 'bt-ring' }));
+            if (!c.stacked && p.group === 'partners') { const e = v.partners.find((x) => x.id === p.id); if (e?.detail === 'married') { const mx = p.x - 23 - (p.x - c.center.x - CW - 46) / 2; svg.append(sv('circle', { cx: mx - 4, cy, r: 6, class: 'bt-ring bt-ring-a' }), sv('circle', { cx: mx + 4, cy, r: 6, class: 'bt-ring' })); } }
+        }
+        for (const lb of c.labels) svg.append(sv('text', { x: lb.x + 4, y: lb.y, class: 'bt-when bt-glabel' }, groupName(lb.group)));
+        inner.append(svg, tcard(l, { ...c.center }, { focus: true }), ...c.people.map((p) => tcard(l, p)));
+        const go = (id) => { rel.focus = id; rel.view = null; paint(); };
+        const cv = canvas(`circle|${l.id}|${centre}|${c.width}|${c.height}|${[...rel.hide].join(',')}`, inner, c.width, c.height, { fitAll: true, focus: { x: cx, y: cy }, onTap: (id) => (id === centre ? open(records.find((r) => r.id === id)) : go(id)) });
+        const chips = c.groups.length > 1 ? h('div', { class: 'binder-tree-chips', role: 'group', 'aria-label': w('show-links') }, c.groups.map((g) => h('button', { type: 'button', class: 'binder-chip', 'aria-pressed': String(!g.hidden),
+            onclick: () => { if (rel.hide.has(g.group)) rel.hide.delete(g.group); else rel.hide.add(g.group); rel.view = null; paint(); } }, `${groupName(g.group)} · ${g.count}`))) : null;
+        const P = new Map(records.map((r) => [r.id, r]));
+        const list = h('nav', { class: 'binder-tree-outline', 'aria-label': w('tree-list') }, h('h3', {}, P.get(centre).title),
+            h('ul', {}, c.groups.map((g) => h('li', {}, `${groupName(g.group)} : `, ...c.people.filter((p) => p.group === g.group).map((p) => h('button', { type: 'button', class: 'binder-text-btn', onclick: () => go(p.id) }, p.r.title))))));
+        return h('div', { class: 'binder-tree' }, top2(linked.length > 8 ? finder(records, linked, go) : null),
+            h('p', { class: 'binder-tree-centre' }, `${w('centred-on')} `, h('button', { type: 'button', class: 'binder-text-btn', onclick: () => open(P.get(centre)) }, P.get(centre).title), life(P.get(centre)) ? h('span', { class: 'binder-dim' }, ` · ${life(P.get(centre))}`) : null),
+            chips, cv.wrap, list, c.people.length ? null : h('p', { class: 'binder-dim binder-small' }, w('not-placed-hint')));
+    }
+    /* The search of a view, put by the view on the row of the Family / Circle switch. */
+    let head = null;
+    const top2 = (el) => { head = el; return null; };
+    function asRelations(l, records) {
+        if (rel.list !== l.id) { rel.list = l.id; rel.mode = null; rel.focus = null; rel.view = null; rel.hide = new Set(); rel.find = ''; }
+        const hasParents = records.some((r) => Array.isArray(r.fields?.parents) && r.fields.parents.length);
+        const mode = rel.mode ?? (hasParents ? 'family' : 'circle');
+        const toggle = h('div', { class: 'binder-seg binder-tree-mode', role: 'group', 'aria-label': w('relations') }, ['family', 'circle'].map((m) => h('button', { type: 'button', 'aria-pressed': String(m === mode), 'data-mode': m,
+            onclick: () => { rel.mode = m; rel.view = null; paint(); } }, w(`layout-${m}`))));
+        head = null;
+        const body = mode === 'family' ? asFamily(l, records) : asCircle(l, records);
+        return h('div', { class: 'binder-relations' }, h('div', { class: 'binder-tree-head' }, toggle, head), body);
+    }
+
+    /* ---- A PERSON'S CARD: their family and their dates (18-12) ---- */
+    /* A day as a person reads it: "4 March 1921", "about 1850", "1921". */
+    const dayText = (v) => {
+        const m = /^(?:(about|before|after) )?(.+)$/.exec(String(v ?? '')); if (!m) return String(v ?? '');
+        let d = m[2];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { try { d = new Date(`${d}T00:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }); } catch { /* as typed */ } }
+        return m[1] ? `${w(m[1])} ${d}` : d;
+    };
+    /* Labels offered for a free link, and the other side of those that have one. */
+    const LABELS = ['friend', 'godparent', 'colleague', 'neighbour', 'guardian'];
+    const BACK = { godparent: 'godchild', guardian: 'ward' };
+    function familyBox(l, r, kin, can) {
+        if (!canTree(l) || !kin) return null;
+        const others = (ui.data?.list?.id === l.id ? ui.data.records : []).filter((x) => x.id !== r.id && !x.archived);
+        const ask2 = (op, args) => void soft(ask(op, { list: l.id, ...args })).then(() => { ui.open = null; return refresh(); });
+        const detailWord = (e) => [e.detail ? w(`d-${e.detail}`) : '', [yearOf(e.from, words), yearOf(e.to, words)].filter(Boolean).join('–')].filter(Boolean).join(' · ');
+        /* Every link between the two, as it was: what "Undo" gives back after a ×. */
+        const again = (id) => [
+            ...kin.parents.filter((e) => e.id === id).map((e) => ({ from: id, kind: 'parent', to: r.id, ...(e.detail ? { detail: e.detail } : {}) })),
+            ...kin.children.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'parent', to: id, ...(e.detail ? { detail: e.detail } : {}) })),
+            ...kin.partners.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'partner', to: id, ...(e.detail ? { detail: e.detail } : {}), ...(e.from ? { since: e.from } : {}), ...(e.to ? { until: e.to } : {}) })),
+            ...kin.siblings.filter((e) => e.id === id && e.kept).map(() => ({ from: r.id, kind: 'sibling', to: id })),
+            ...kin.links.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'other', to: id, label: e.own ?? e.label, ...(e.back ? { back: e.back } : {}) })),
+            ...kin.linkedFrom.filter((e) => e.id === id).map((e) => ({ from: id, kind: 'other', to: r.id, label: e.label, ...(e.back ? { back: e.back } : {}) }))];
+        const unlink = (e) => { const redo = again(e.id); void soft(ask('unlink', { list: l.id, from: r.id, to: e.id })).then(() => { ui.open = null; const u = { card: r.id, title: e.title, redo }; ui.undo = u;
+            /* The undo stays a few seconds, then gets out of the way of the card (19-12). */
+            const t = setTimeout(() => { if (alive && ui.undo === u) { ui.undo = null; paint(); } }, 6000); t?.unref?.(); return refresh(); }); };
+        const chip = (e, { off = true, row = '' } = {}) => h('span', { class: 'binder-kin' },
+            h('button', { type: 'button', class: 'binder-text-btn', onclick: () => void openRecord(e.id, { from: r.title }) }, e.title),
+            detailWord(e) ? h('small', { class: 'binder-dim' }, ` ${detailWord(e)}`) : null,
+            can && off ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('unlink')} · ${row}: ${e.title}`, title: w('unlink'), onclick: () => unlink(e) }, '×') : null);
+        const undo = ui.undo?.card === r.id ? h('p', { class: 'binder-kin-undo', role: 'status' }, `${w('unlinked')} : ${ui.undo.title} `,
+            h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'undo-unlink', onclick: () => { const u = ui.undo; ui.undo = null;
+                void soft(u.redo.reduce((p, a) => p.then(() => ask('link', { list: l.id, ...a })), Promise.resolve())).then(refresh); } }, w('undo'))) : null;
+        /* The picker: a name searched among the cards of this list; the kind of link said before. */
+        const picker = (row) => {
+            const q = h('input', { type: 'search', placeholder: w('search-person'), 'aria-label': w('search-person'), autocomplete: 'off' });
+            const detail = row === 'parents' ? h('select', { 'aria-label': w('kind') }, ['', 'biological', 'adoptive', 'step'].map((d) => h('option', { value: d }, d ? w(`d-${d}`) : '—')))
+                : row === 'partners' ? h('select', { 'aria-label': w('kind') }, ['married', 'civil', 'partner'].map((d) => h('option', { value: d }, w(`d-${d}`)))) : null;
+            const since = row === 'partners' ? h('input', { type: 'text', inputmode: 'numeric', placeholder: w('since'), 'aria-label': w('since'), size: '10' }) : null;
+            const used = [...new Set([...LABELS.map((x) => w(`lbl-${x}`)), ...(ui.data?.records ?? []).flatMap((x) => Object.values(x.fields ?? {}).filter(Array.isArray).flat().map((e) => e?.label).filter(Boolean))])];
+            const dl = row === 'links' ? h('datalist', { id: `binder-labels-${r.id}` }, used.map((x) => h('option', { value: x }))) : null;
+            const label = row === 'links' ? h('input', { type: 'text', list: `binder-labels-${r.id}`, placeholder: w('link-label'), 'aria-label': w('link-label'), maxlength: '40' }) : null;
+            const found = h('div', { class: 'binder-kin-found', role: 'listbox', 'aria-label': w('choose-person') });
+            const choose = (o) => {
+                if (row === 'parents') return ask2('link', { from: o.id, kind: 'parent', to: r.id, ...(detail.value ? { detail: detail.value } : {}) });
+                if (row === 'children') return ask2('link', { from: r.id, kind: 'parent', to: o.id });
+                if (row === 'siblings') return ask2('link', { from: r.id, kind: 'sibling', to: o.id });
+                if (row === 'partners') return ask2('link', { from: r.id, kind: 'partner', to: o.id, detail: detail.value, ...(since.value.trim() ? { since: since.value.trim() } : {}) });
+                const lb = label.value.trim(); if (!lb) { label.focus(); return; }
+                const key = LABELS.find((x) => w(`lbl-${x}`).toLowerCase() === lb.toLowerCase());
+                return ask2('link', { from: o.id, kind: 'other', to: r.id, label: lb, ...(key && BACK[key] ? { back: w(`lbl-${BACK[key]}`) } : {}) });
+            };
+            const show = () => { const t = q.value.trim().toLowerCase();
+                found.replaceChildren(...others.filter((o) => !t || o.title.toLowerCase().includes(t)).slice(0, 8).map((o) => h('button', { type: 'button', role: 'option', class: 'binder-chip', onclick: () => choose(o) }, o.title, lifeOf(o, words) ? h('small', {}, ` ${lifeOf(o, words)}`) : null))); };
+            q.addEventListener('input', show); show();
+            requestAnimationFrame(() => q.focus?.());
+            return h('div', { class: 'binder-kin-pick' }, h('div', { class: 'binder-row binder-edit' }, detail, since, label, dl), q, found,
+                h('button', { type: 'button', class: 'binder-text-btn binder-small', onclick: () => { ui.open = null; paint(); } }, w('cancel')));
+        };
+        const row = (key, name, list, { add = true, off = true } = {}) => {
+            if (!list.length && !(can && add)) return null;
+            const open1 = ui.open === `pick:${key}`;
+            return h('div', { class: 'binder-kin-row', 'data-kin': key }, h('span', { class: 'binder-kin-name' }, name),
+                h('div', { class: 'binder-kin-list' }, list.map((e) => chip(e, { off: off && (key !== 'siblings' || !!e.kept), row: name })),
+                    can && add && !open1 ? h('button', { type: 'button', class: 'binder-kin-add', 'data-act': `pick-${key}`, 'aria-label': `${name || w('linked-people')}: ${w('choose-person')}`, title: w('choose-person'), onclick: () => { ui.open = `pick:${key}`; paint(); } }, list.length ? '+' : `+ ${w('choose-person')}`) : null),
+                open1 ? picker(key) : null);
+        };
+        const groups = new Map();
+        for (const e of [...kin.links, ...kin.linkedFrom]) { const lb = e.label || '—'; if (!groups.has(lb)) groups.set(lb, []); groups.get(lb).push(e); }
+        /* "This is me": the reader says which card is them (for them alone). */
+        const mine = (ui.data?.list?.id === l.id ? ui.data.list.me : l.me) === r.id;
+        const setMe = (card) => void soft(ask('me', { list: l.id, ...(card ? { card } : {}) })).then(refresh);
+        const meRow = h('p', { class: 'binder-kin-me' },
+            h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': mine ? 'not-me' : 'is-me', 'aria-pressed': String(mine), onclick: () => setMe(mine ? null : r.id) }, w(mine ? 'not-me' : 'is-me')),
+            h('span', { class: 'binder-kin-me-hint' }, w('me-private')));
+        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), meRow, undo,
+            row('parents', w('parents'), kin.parents),
+            row('partners', w('partner'), kin.partners),
+            row('children', w('children'), kin.children),
+            /* Brothers and sisters come from the parents; one whose parents are not known is linked here. */
+            kin.siblings.length || !kin.parents.length ? row('siblings', w('siblings'), kin.siblings) : null,
+            h('h3', { class: 'binder-kin-h' }, w('linked-people')),
+            ...[...groups].map(([lb, list]) => row(`g:${lb}`, cap(lb), list, { add: false })),
+            row('links', groups.size ? '' : w('none-yet'), [], { add: true }));
+    }
+    function datesBox(l, r, kin, can) {
+        if (!canTree(l)) return null;
+        const df = l.fields.find((f) => f.type === 'dates');
+        const rows = [];
+        if (r.fields?.born) rows.push({ day: r.fields.born, label: l.fields.find((f) => f.id === 'born')?.name ?? w('born') });
+        for (const p of kin?.partners ?? []) { if (p.from) rows.push({ day: p.from, label: `${w(p.detail === 'married' ? 'wedding' : 'union')} · ${p.title}` }); if (p.to) rows.push({ day: p.to, label: `${w('union-end')} · ${p.title}` }); }
+        if (r.fields?.died) rows.push({ day: r.fields.died, label: l.fields.find((f) => f.id === 'died')?.name ?? w('died') });
+        for (const d of df && Array.isArray(r.fields?.[df.id]) ? r.fields[df.id] : []) rows.push({ ...d, own: true });
+        rows.sort((a, b) => String(a.day).replace(/^[a-z]+ /, '').localeCompare(String(b.day).replace(/^[a-z]+ /, '')));
+        if (!rows.length && !can) return null;
+        const day = h('input', { type: 'text', placeholder: w('date-hint'), 'aria-label': w('date'), size: '14' });
+        const what = h('input', { type: 'text', placeholder: w('date-what'), 'aria-label': w('date-what'), maxlength: '80' });
+        const add = () => { if (!day.value.trim() || !what.value.trim()) return; void soft(ask('date', { list: l.id, card: r.id, day: day.value.trim(), label: what.value.trim() })).then(refresh); };
+        return h('section', { class: 'binder-sec binder-dates' }, h('h3', {}, w('key-dates')),
+            rows.length ? h('ul', { class: 'binder-dates-list' }, rows.map((d) => h('li', {}, h('time', {}, dayText(d.day)), ` ${d.label}`,
+                can && d.own ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('remove')}: ${d.label}`, title: w('remove'), onclick: () => void soft(ask('date', { list: l.id, card: r.id, day: d.day, label: d.label, remove: true })).then(refresh) }, '×') : null))) : null,
+            can ? h('div', { class: 'binder-row binder-edit binder-dates-add' }, day, what, h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'add-date', onclick: add }, w('add'))) : null);
+    }
+
     async function paint() {
         if (!alive) return;
         const parts = [];
@@ -1576,6 +2446,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 /* Empty: say why when a filter hides everything, not a bare "nothing here". */
                 const emptyWhy = ui.archived ? w('none-archived') : ui.mine ? w('none-mine') : w('no-records');
                 parts.push(records.length === 0 ? h('p', { class: 'binder-empty' }, emptyWhy)
+                    : view === 'tree' && canTree(l) ? asRelations(l, records)
                     : view === 'columns' ? asColumns(l, records) : view === 'cards' ? asCards(l, records)
                         : view === 'matrix' && canMatrix(l) ? asMatrix(l, records) : asList(l, records));
             }

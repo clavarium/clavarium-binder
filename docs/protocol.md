@@ -46,6 +46,10 @@ binder, 64 not understood.
 | `binder new TEMPLATE [TITLE]` (`binder new-list`: the same) | `new-list` | an agent's list, from a template |
 | `binder columns LIST add NAME [--after S\|--before S]`, `binder columns LIST rename OLD NEW` | `columns` | where a person allows it |
 | `binder field LIST add NAME [TYPE]`, `binder field LIST remove NAME` | `field` | where a person allows it; remove, a person's |
+| `binder view LIST VIEW` | `view` | change: the view it opens in (`tree`: a People list) |
+| `binder link LIST A KIND B [--detail D] [--from DAY] [--to DAY] [--label L] [--back L]` | `link` | change: a People list; A is B's KIND (parent, child, partner, other) |
+| `binder unlink LIST A B` | `unlink` | change |
+| `binder date LIST A DAY "label"`, `binder date LIST A DAY --remove` | `date` | change: a key date of a card |
 
 `binder VERB --help` (or `binder help VERB`) prints that verb's help, the same text as its MCP tool,
 and does nothing else. An option the command does not know is refused (exit 64, with the verb's usage

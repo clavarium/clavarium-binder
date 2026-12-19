@@ -11,8 +11,11 @@
  */
 
 export const LANGUAGES = ['en', 'fr'];
-export const VIEWS = ['list', 'columns', 'cards', 'matrix'];
-export const FIELD_TYPES = ['text', 'number', 'date', 'link', 'photo'];
+export const VIEWS = ['list', 'columns', 'cards', 'matrix', 'tree'];
+/* relation: other cards of the same list, by their number, never their name ([{ id, detail?, from?, to?, label? }]);
+   dates: key dates of a card ([{ day, label }], a day as 2026-11-04, 2026-11 or 2026). Only People uses them
+   by default; any list may be given one by a person. */
+export const FIELD_TYPES = ['text', 'number', 'date', 'link', 'photo', 'relation', 'dates'];
 
 const T = (en, fr) => ({ en, fr });
 
@@ -59,7 +62,13 @@ export const TEMPLATES = {
             ['open', T('Open', 'Ouvert')],
             ['closed', T('Closed', 'Clos'), { done: true }],
         ],
-        fields: [['photo', T('Photo', 'Photo'), 'photo'], ['born', T('Born', 'Naissance'), 'date'], ['place', T('Place', 'Lieu'), 'text']],
+        /* FAMILY (18-12): parents and partners are links to other cards of the list (children are read
+           from their parents); a partner link may carry its wedding day. A tree view draws them. */
+        fields: [['photo', T('Photo', 'Photo'), 'photo'], ['born', T('Born', 'Naissance'), 'date'], ['died', T('Died', 'Décès'), 'date'], ['place', T('Place', 'Lieu'), 'text'],
+            ['maiden', T('Birth name', 'Nom de naissance'), 'text'],
+            ['parents', T('Parents', 'Parents'), 'relation'], ['partners', T('Partner', 'Conjoint'), 'relation'],
+            ['siblings', T('Brothers and sisters', 'Frères et sœurs'), 'relation'], ['links', T('Other links', 'Autres liens'), 'relation'],
+            ['dates', T('Key dates', 'Dates clés'), 'dates']],
     },
     roadmap: {
         name: T('Roadmap', 'Roadmap'),

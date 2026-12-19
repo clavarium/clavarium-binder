@@ -535,3 +535,170 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 
 /* A TAP THAT MOVED A LITTLE (16-12, Parley's kit, tapTolerant): no double-tap zoom to wait for on any button. */
 .binder :where(button, [role="button"], [role="tab"]) { touch-action: manipulation; }
+
+/* RELATIONS (18-12): a family tree on warm paper -- generations in bands, white cards with a family line on
+   top, serif names, couples joined by a line with rings, children hanging from it -- and the circle of one
+   person. Light and dark from the same variables. */
+.binder {
+  --bt-paper: #fbf8f1; --bt-band: #f1ebdc; --bt-card: #ffffff; --bt-ink: #1f2a44; --bt-sub: #5a6170; --bt-line: #8c8270; --bt-gold: #8a6624; --bt-gen: #857a62;
+  --bt-l1: #3e6b5a; --bt-l2: #4f6d9a; --bt-l3: #8a8a1e; --bt-l4: #d07a1a; --bt-l5: #b8327a; --bt-l6: #6a5a9e;
+  --bt-serif: Spectral, "Iowan Old Style", Georgia, "Times New Roman", serif;
+}
+@media (prefers-color-scheme: dark) {
+  .binder:not([data-theme="light"]) { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #aaa18c; --bt-gold: #d8b56a; --bt-gen: #a89f88;
+    --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
+}
+.binder[data-theme="dark"] { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #aaa18c; --bt-gold: #d8b56a; --bt-gen: #a89f88;
+  --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
+.binder-relations { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.binder-tree-mode { align-self: flex-start; }
+.binder-tree { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.binder-tree-wrap { position: relative; min-width: 0; }
+.binder-tree-vp { position: relative; overflow: hidden; background: var(--bt-paper); border: 1px solid var(--binder-line); border-radius: 14px; touch-action: none; height: 60vh; cursor: grab; user-select: none; -webkit-user-select: none; }
+.binder-tree-vp[data-still] { touch-action: pan-y; cursor: default; }
+.binder-tree-vp[data-still] ~ .binder-tree-tools { display: none; }
+.binder-tree-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.binder-tree-lines { position: absolute; left: 0; top: 0; overflow: visible; }
+.bt-couple { stroke: var(--bt-line); stroke-width: 1.5; fill: none; }
+.bt-halo { stroke: var(--bt-paper); stroke-width: 11; fill: none; }
+.bt-ring { fill: none; stroke: var(--bt-gold); stroke-width: 1.8; }
+.bt-ring-a { fill: var(--bt-paper); }
+.bt-when { font: italic 400 13px var(--bt-serif); fill: var(--bt-gold); }
+.bt-glabel { font-size: 14px; paint-order: stroke; stroke: var(--bt-paper); stroke-width: 4px; }
+.bt-child { stroke: var(--bt-line); stroke-width: 1.5; fill: none; }
+.bt-child.step { stroke-dasharray: 9 3 2 3; }
+/* Step 3 (19-12): a remarriage dashed, a separation crossed, brothers and sisters of unknown parents dotted. */
+.bt-couple.again { stroke-dasharray: 5 3; }
+.bt-cut { stroke: var(--bt-ink); stroke-width: 2; fill: none; stroke-linecap: round; }
+.bt-sib { stroke: var(--bt-ink); stroke-width: 2.6; fill: none; stroke-dasharray: 0 6; stroke-linecap: round; }
+.bt-key { flex: none; overflow: visible; }
+.bt-spoke { stroke: var(--bt-line); stroke-width: 1.6; }
+.bt-spoke.other { stroke: var(--bt-gold); stroke-dasharray: 4 4; }
+.binder-tcard { position: absolute; width: 156px; height: 84px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px; background: var(--bt-card); color: var(--bt-ink);
+  border: 1px solid color-mix(in srgb, var(--bt-line) 40%, transparent); border-radius: 8px; cursor: pointer; overflow: hidden; }
+.binder-tcard:hover { border-color: var(--bt-line); }
+.binder-tcard.focus { border-color: var(--bt-gold); border-width: 2px; background: color-mix(in srgb, var(--bt-gold) 9%, var(--bt-card)); }
+.binder-tcard.big { transform: scale(1.12); transform-origin: 50% 50%; }
+.binder-tcard-photo { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+.binder-tcard-text { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: center; gap: 1px; }
+.binder-tcard-name { font: 600 15px/1.15 var(--bt-serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.binder-tcard-maiden { font: italic 13px/1.1 var(--bt-serif); color: var(--bt-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.binder-tcard-life { font: 13px/1.2 var(--bt-serif); color: var(--bt-sub); white-space: nowrap; font-variant-numeric: oldstyle-nums; }
+.binder-tree-tools { position: absolute; right: .5rem; top: .5rem; display: flex; flex-direction: column; gap: .35rem; }
+.binder-tree-tools button { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 1px solid var(--binder-line); background: var(--binder-bg); color: var(--binder-text); font-size: 1.25rem; line-height: 1; }
+.binder-tree-legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .85rem; color: var(--binder-dim); margin: 0; }
+.binder-tree-legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.binder-tree-find { display: flex; flex-direction: column; gap: .35rem; }
+.binder-tree-find input { min-height: 2.75rem; max-width: 24rem; }
+.binder-tree-found, .binder-kin-found, .binder-tree-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.binder-tree-found .binder-chip, .binder-kin-found .binder-chip, .binder-tree-chips .binder-chip { min-height: 2.75rem; }
+.binder-tree-chips .binder-chip[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
+.binder-tree-centre { margin: 0; font: 600 1.05rem var(--bt-serif); }
+.binder-tree-empty { color: var(--binder-dim); margin: 0; }
+/* The tree as a list: out of sight, shown as soon as the keyboard reaches it. */
+.binder-tree-outline { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.binder-tree-outline:focus-within { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; border: 1px solid var(--binder-line); border-radius: 10px; padding: .6rem .8rem; background: var(--binder-panel); }
+.binder-tree-outline ul { margin: .2rem 0; padding-left: 1.2rem; }
+/* A person's card: their family, their dates. */
+.binder-kin-box h3, .binder-dates h3 { font-size: .95rem; }
+.binder-kin-h { margin-top: .6rem !important; }
+.binder-kin-row { display: grid; grid-template-columns: minmax(6.5rem, auto) 1fr; gap: .3rem .7rem; align-items: center; padding: .25rem 0; }
+.binder-kin-name { color: var(--binder-dim); font-size: .9rem; }
+.binder-kin-list { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; min-width: 0; }
+.binder-kin { display: inline-flex; align-items: center; gap: .2rem; border: 1px solid var(--binder-line); border-radius: 999px; padding: .1rem .2rem .1rem .7rem; min-height: 2.5rem; }
+.binder-kin-off { border: 0; background: none; color: var(--binder-dim); font-size: 1.15rem; width: 2.25rem; height: 2.25rem; border-radius: 50%; }
+.binder-kin-off:hover { background: var(--binder-panel); color: var(--binder-danger); }
+.binder-kin-pick { grid-column: 1 / -1; display: flex; flex-direction: column; gap: .4rem; padding: .5rem; border: 1px dashed var(--binder-line); border-radius: 10px; }
+.binder-kin-pick input[type="search"] { min-height: 2.75rem; }
+.binder-dates-list { list-style: none; padding: 0; margin: 0 0 .4rem; display: flex; flex-direction: column; gap: .2rem; }
+.binder-dates-list li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.binder-dates-list time { font-variant-numeric: tabular-nums; min-width: 9rem; color: var(--binder-dim); }
+@container (max-width: 34rem) { .binder-kin-row { grid-template-columns: 1fr; } .binder-tree-vp { border-radius: 10px; } }
+.binder-kin-add { min-height: 2.5rem; min-width: 2.5rem; border-radius: 999px; border: 1px dashed var(--binder-line); background: none; color: var(--binder-dim); padding: 0 .8rem; }
+.binder-kin-add:hover { color: var(--binder-action); border-color: var(--binder-action); }
+.binder-dates-list li { display: grid; grid-template-columns: 7.5rem 1fr auto; }
+.binder-dates-list time { min-width: 0; }
+/* Round 2 (persona review 18-12): readable labels and dates, tools within thumb reach, a key for the lines. */
+.binder { --bt-gen: #5f5541; --bt-l0: #a7a9ae; }
+@media (prefers-color-scheme: dark) { .binder:not([data-theme="light"]) { --bt-gen: #c2b89f; --bt-l0: #6d7380; } }
+.binder[data-theme="dark"] { --bt-gen: #c2b89f; --bt-l0: #6d7380; }
+.binder-tcard-life { font-size: 14px; }
+.binder-tree-tools { top: auto; bottom: .6rem; right: .6rem; flex-direction: column-reverse; }
+.binder-tree-head { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: flex-start; }
+.binder-tree-head .binder-tree-find { flex: 1 1 14rem; max-width: 26rem; }
+.binder-tree-find input { width: 100%; box-sizing: border-box; }
+.binder-tree-found { display: flex; flex-direction: column; gap: 0; }
+.binder-tree-hit { text-align: left; min-height: 2.75rem; border: 0; border-bottom: 1px solid var(--binder-line); background: var(--binder-bg); padding: .4rem .6rem; }
+.binder-tree-hit:hover, .binder-tree-hit:focus-visible { background: var(--binder-panel); }
+.bt-child.bt-other { stroke: var(--bt-gold); stroke-dasharray: 4 4; }
+.binder-kin-off { width: 2.75rem; height: 2.75rem; }
+.binder-kin .binder-text-btn { text-decoration: none; }
+.binder-kin .binder-text-btn:focus-visible { outline: 2px solid var(--binder-action); outline-offset: 2px; border-radius: 4px; }
+.binder-kin-undo { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .4rem; padding: .3rem .6rem; border-radius: 8px; background: var(--binder-panel); }
+/* Round 3: a ring where the keyboard is; the date hint read whole on a phone. */
+.binder-tree-outline button:focus, .binder-tree-outline button:focus-visible { outline: 3px solid var(--binder-action); outline-offset: 2px; border-radius: 4px; }
+.binder-dates-add { flex-wrap: wrap; }
+.binder-dates-add input { flex: 1 1 13rem; min-width: 0; }
+/* Round 4: undo within thumb reach; the date hint whole. */
+.binder-kin-undo { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 60; margin: 0; padding: .5rem .8rem; max-width: calc(100vw - 2rem);
+  box-shadow: 0 4px 18px rgb(0 0 0 / .18); border: 1px solid var(--binder-line); background: var(--binder-bg); }
+.binder-row.binder-edit.binder-dates-add { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; }
+@media (max-width: 560px) { .binder-row.binder-edit.binder-dates-add { grid-template-columns: minmax(0, 1fr) auto; } .binder-dates-add > input:first-child { grid-column: 1 / -1; } }
+/* Round 6: on a phone the zoom buttons sit under the frame, never on a card; the circle's filters on one sliding row. */
+@media (max-width: 560px) {
+  .binder-tree-tools { position: static; flex-direction: row; justify-content: flex-end; margin-top: .4rem; }
+  .binder-tree-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .2rem; }
+  .binder-tree-chips .binder-chip { flex: none; }
+}
+@media (max-width: 560px) { .binder-tree-chips { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 2rem; } }
+/* Kin out of sight: named in a bar above the frame (parents) or under it (children), in the cards' type; an arrow says where. */
+.binder-tree-hints { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.binder-tree-hints:empty { display: none; }
+.binder-tree-hints.above { margin-bottom: .3rem; }
+.binder-tree-hints.below { margin-top: .3rem; }
+.binder .binder-tree-hint { display: inline-flex; align-items: baseline; gap: .35rem; max-width: 100%; text-align: start; font-family: var(--bt-serif); font-weight: 600; line-height: 1.3; color: var(--bt-ink);
+    background: var(--bt-card); border: 1px solid var(--bt-line); border-radius: 8px; padding: .15rem .5rem; cursor: pointer; transition: opacity .2s; }
+.binder .binder-tree-hint.r { margin-left: auto; }
+.binder-tree-hint .arr { font: 600 13px/1 system-ui, sans-serif; color: var(--bt-gold); }
+.binder-tree-hint .lbl { font-weight: 400; font-style: italic; color: var(--bt-gold); white-space: nowrap; }
+.binder-tree-hint .who { white-space: normal; overflow-wrap: anywhere; }
+.binder-tree-hint[data-seen] { opacity: 0; pointer-events: none; }
+.binder-tree-hint:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+/* The zoom buttons under the frame on every screen (19-12): they cover no card. */
+.binder-tree-tools { position: static; flex-direction: row; justify-content: flex-end; margin-top: .4rem; }
+/* Compact (19-12): small flat boxes, the name and its years, as drawn by hand; the person centred in gold on yellow. */
+.binder-tcard.compact { width: 116px; height: 54px; padding: 3px 6px; gap: 0; border-radius: 6px; }
+.binder-tcard.compact .binder-tcard-name { font: 600 14px/1.1 var(--bt-serif); -webkit-line-clamp: 2; }
+.binder-tcard.compact .binder-tcard-life { font-size: 13px; line-height: 1.1; }
+.binder-tcard.compact.focus { background: #fff1a8; border: 2px solid var(--bt-gold); color: #1f2a44; }
+.binder-tcard.compact.focus .binder-tcard-life { color: #4a4f5c; }
+.binder-tree-style { display: flex; border: 1px solid var(--binder-line); border-radius: 999px; overflow: hidden; background: var(--binder-bg); align-self: center; }
+.binder-tree-tools .binder-tree-style button { width: auto; height: 2.75rem; border: 0; border-radius: 0; padding: 0 .8rem; font-size: .9rem; background: none; color: var(--binder-dim); }
+.binder-tree-tools .binder-tree-style button[aria-pressed="true"] { background: var(--binder-panel); color: var(--binder-text); font-weight: 600; }
+.binder-tree-offer { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .6rem; margin: 0; padding: .4rem .7rem; border-radius: 10px; background: var(--binder-panel); font-size: .9rem; }
+/* The key of the lines: folded on a phone. */
+.binder-tree-key { font-size: .85rem; color: var(--binder-dim); }
+.binder-tree-key summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
+.binder-tree-key[open] summary { min-height: 0; margin-bottom: .3rem; }
+.binder-tree-key summary { list-style: none; gap: .35rem; }
+.binder-tree-key summary::-webkit-details-marker { display: none; }
+.binder-tree-key summary::before { content: "▸"; font-size: .8em; }
+.binder-tree-key[open] summary::before { content: "▾"; }
+.binder-tree-key summary { align-self: flex-start; width: fit-content; padding: 0 .9rem; border: 1px solid var(--binder-line); border-radius: 999px; color: var(--binder-text); background: var(--binder-bg); }
+.binder-tree-key[open] summary { min-height: 2.25rem; }
+/* Friends apart from the tree: folded on a phone, a row per kind (Voisin, Ami). */
+.binder-tree-friends { border-top: 1px solid var(--binder-line); padding-top: .6rem; }
+.binder-tree-friends summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .35rem; width: fit-content; min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--binder-line); border-radius: 999px; font-size: .9rem; color: var(--binder-text); }
+.binder-tree-friends summary::-webkit-details-marker { display: none; }
+.binder-tree-friends summary::before { content: "▸"; font-size: .8em; }
+.binder-tree-friends[open] summary::before { content: "▾"; }
+.binder-tree-friends[open] summary { margin-bottom: .5rem; }
+.binder-friends-row { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: .3rem .7rem; align-items: center; padding: .2rem 0; }
+@container (max-width: 34rem) { .binder-friends-row { grid-template-columns: 1fr; } }
+.binder-friends-row { align-items: start; }
+.binder-friends-row .binder-kin-name { color: var(--binder-text); font-weight: 600; padding-top: .55rem; }
+/* "Me" (19-12): the reader's own card, for them alone. */
+.binder-tcard-me { align-self: center; font: 600 10.5px/1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #1f2a44; background: #f3d36b; border-radius: 999px; padding: 2px 7px; margin-bottom: 2px; }
+.binder-tcard.compact .binder-tcard-me { font-size: 9.5px; padding: 1px 5px; margin-bottom: 1px; }
+.binder-kin-me { display: flex; align-items: center; gap: .5rem; margin: 0 0 .4rem; }
+.binder-kin-me-hint { color: var(--binder-dim); font-size: .8125rem; }
