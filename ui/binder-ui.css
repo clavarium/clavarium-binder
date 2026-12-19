@@ -545,10 +545,10 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
   --bt-serif: Spectral, "Iowan Old Style", Georgia, "Times New Roman", serif;
 }
 @media (prefers-color-scheme: dark) {
-  .binder:not([data-theme="light"]) { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #8f8775; --bt-gold: #d8b56a; --bt-gen: #a89f88;
+  .binder:not([data-theme="light"]) { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #aaa18c; --bt-gold: #d8b56a; --bt-gen: #a89f88;
     --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
 }
-.binder[data-theme="dark"] { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #8f8775; --bt-gold: #d8b56a; --bt-gen: #a89f88;
+.binder[data-theme="dark"] { --bt-paper: #17191d; --bt-band: #20232a; --bt-card: #262a32; --bt-ink: #ece6d8; --bt-sub: #b4ae9f; --bt-line: #aaa18c; --bt-gold: #d8b56a; --bt-gen: #a89f88;
   --bt-l1: #6fae95; --bt-l2: #8aa9da; --bt-l3: #c8c860; --bt-l4: #f0a050; --bt-l5: #f07ab8; --bt-l6: #a99ae0; }
 .binder-relations { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
 .binder-tree-mode { align-self: flex-start; }
@@ -559,7 +559,6 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-tree-vp[data-still] ~ .binder-tree-tools { display: none; }
 .binder-tree-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .binder-tree-lines { position: absolute; left: 0; top: 0; overflow: visible; }
-.bt-band { fill: var(--bt-band); opacity: .4; }
 .bt-couple { stroke: var(--bt-line); stroke-width: 1.5; fill: none; }
 .bt-halo { stroke: var(--bt-paper); stroke-width: 11; fill: none; }
 .bt-ring { fill: none; stroke: var(--bt-gold); stroke-width: 1.8; }
@@ -667,3 +666,23 @@ button.binder-who:hover span:not(.binder-dot) { text-decoration: underline; text
 .binder-tree-hint:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 /* The zoom buttons under the frame on every screen (19-12): they cover no card. */
 .binder-tree-tools { position: static; flex-direction: row; justify-content: flex-end; margin-top: .4rem; }
+/* Compact (19-12): small flat boxes, the name and its years, as drawn by hand; the person centred in gold on yellow. */
+.binder-tcard.compact { width: 116px; height: 54px; padding: 3px 6px; gap: 0; border-radius: 6px; }
+.binder-tcard.compact .binder-tcard-name { font: 600 14px/1.1 var(--bt-serif); -webkit-line-clamp: 2; }
+.binder-tcard.compact .binder-tcard-life { font-size: 13px; line-height: 1.1; }
+.binder-tcard.compact.focus { background: #fff1a8; border: 2px solid var(--bt-gold); color: #1f2a44; }
+.binder-tcard.compact.focus .binder-tcard-life { color: #4a4f5c; }
+.binder-tree-style { display: flex; border: 1px solid var(--binder-line); border-radius: 999px; overflow: hidden; background: var(--binder-bg); align-self: center; }
+.binder-tree-tools .binder-tree-style button { width: auto; height: 2.75rem; border: 0; border-radius: 0; padding: 0 .8rem; font-size: .9rem; background: none; color: var(--binder-dim); }
+.binder-tree-tools .binder-tree-style button[aria-pressed="true"] { background: var(--binder-panel); color: var(--binder-text); font-weight: 600; }
+.binder-tree-offer { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .6rem; margin: 0; padding: .4rem .7rem; border-radius: 10px; background: var(--binder-panel); font-size: .9rem; }
+/* The key of the lines: folded on a phone. */
+.binder-tree-key { font-size: .85rem; color: var(--binder-dim); }
+.binder-tree-key summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
+.binder-tree-key[open] summary { min-height: 0; margin-bottom: .3rem; }
+.binder-tree-key summary { list-style: none; gap: .35rem; }
+.binder-tree-key summary::-webkit-details-marker { display: none; }
+.binder-tree-key summary::before { content: "▸"; font-size: .8em; }
+.binder-tree-key[open] summary::before { content: "▾"; }
+.binder-tree-key summary { align-self: flex-start; width: fit-content; padding: 0 .9rem; border: 1px solid var(--binder-line); border-radius: 999px; color: var(--binder-text); background: var(--binder-bg); }
+.binder-tree-key[open] summary { min-height: 2.25rem; }

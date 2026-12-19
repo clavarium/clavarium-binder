@@ -1823,6 +1823,20 @@ test('the family tree: brothers and sisters of unknown parents kept on both card
     assert.ok(k.act('unlink', { list: l.id, from: ray, to: rog }, ME).ok);
     assert.equal(k.store.record(rog, ME).record.fields.siblings, undefined);
 });
+test('the family tree, Compact: the same family in smaller boxes, nothing on one another', async () => {
+    const { treeLayout, TREE, TREE_COMPACT } = await import('../ui/binder-ui.js');
+    const k = keeper(tmp());
+    const { l, add, link } = family(k);
+    const [a, b, c, d, e] = [add('Ash'), add('Bea'), add('Cal'), add('Dan'), add('Eve')];
+    link({ from: a, kind: 'partner', to: b }); for (const x of [c, d, e]) { link({ from: a, kind: 'parent', to: x }); link({ from: b, kind: 'parent', to: x }); }
+    const list = k.store.list(l.id, ME).list; const records = k.store.list(l.id, ME).records;
+    const big = treeLayout(list, records, { focus: a }); const small = treeLayout(list, records, { focus: a, compact: true });
+    assert.equal(big.dims, TREE); assert.equal(small.dims, TREE_COMPACT);
+    assert.ok(small.width < big.width && small.height < big.height, 'smaller whole');
+    const row = small.people.filter((p) => p.g === 1).map((p) => p.x).sort((x, y) => x - y);
+    for (let i = 1; i < row.length; i++) assert.ok(row[i] - row[i - 1] >= TREE_COMPACT.CW, 'no box on another');
+    assert.deepEqual(treeLayout(list, records, { focus: a }).people.map((p) => p.x), big.people.map((p) => p.x), 'Détaillé drawn the same after Compact');
+});
 test('the Relations view: offered on a People list alone; the tree drawn, a card opens on a tap, the list kept for a screen reader; a card\'s family rows', async () => {
     class Node { constructor() { this.childNodes = []; } append(...k) { for (const c of k) { c.parent = this; this.childNodes.push(c); } }
         replaceChildren(...k) { this.childNodes = []; this.append(...k); } remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((c) => c !== this); }

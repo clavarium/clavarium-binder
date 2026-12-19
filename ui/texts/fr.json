@@ -181,8 +181,8 @@
   "centre-on": "Centrer sur",
   "tree-list": "L’arbre en liste",
   "with": "avec",
-  "legend-step": "Adoption ou beau-parent",
-  "legend-ended": "Union terminée",
+  "legend-step": "Adoption, beau-parent",
+  "legend-ended": "Séparés",
   "not-placed": "Pas encore placés",
   "not-placed-hint": "Dites à l’IA qui sont leurs parents ou leur conjoint.",
   "tree-empty": "Aucun lien pour l’instant. Dites à l’IA : « Paul est le père de Léo ».",
@@ -235,7 +235,14 @@
   "unlinked": "Lien retiré",
   "date-hint": "ex. 1950, vers 1850, 1956-06-02",
   "legend-again": "Remariage",
-  "legend-sibling": "Frères et sœurs, parents inconnus",
+  "legend-sibling": "Frères et sœurs sans parents connus",
   "legend-married": "Mariés",
-  "legend-civil": "Union civile (Pacs)"
+  "legend-civil": "Pacs",
+  "tree-style": "Affichage",
+  "style-compact": "Compact",
+  "style-detailed": "Détaillé",
+  "style-try": "Essayer",
+  "style-no": "Non merci",
+  "compact-offer": "Grand arbre : l’affichage Compact le montre mieux en entier.",
+  "legend-lines": "Les traits"
 }

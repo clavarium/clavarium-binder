@@ -166,8 +166,8 @@
   "centre-on": "Centre on",
   "tree-list": "The tree as a list",
   "with": "with",
-  "legend-step": "Adoptive or step",
-  "legend-ended": "Ended union",
+  "legend-step": "Adopted, step",
+  "legend-ended": "Separated",
   "not-placed": "Not placed yet",
   "not-placed-hint": "Tell the AI who their parents or partner are.",
   "tree-empty": "No links yet. Tell the AI: “Paul is Léo’s father”.",
@@ -220,7 +220,14 @@
   "unlinked": "Link removed",
   "date-hint": "e.g. 1950, about 1850, 1956-06-02",
   "legend-again": "Remarriage",
-  "legend-sibling": "Siblings, parents unknown",
+  "legend-sibling": "Siblings, no known parents",
   "legend-married": "Married",
-  "legend-civil": "Civil union"
+  "legend-civil": "Civil union",
+  "tree-style": "Display",
+  "style-compact": "Compact",
+  "style-detailed": "Detailed",
+  "style-try": "Try it",
+  "style-no": "No thanks",
+  "compact-offer": "A big tree: the Compact display shows more of it at once.",
+  "legend-lines": "The lines"
 }
