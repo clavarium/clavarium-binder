@@ -62,3 +62,30 @@ test('a tab dragged keeps the tab\'s spacing outside the tabs ("Clients 0", not 
     assert.match(css, /\.binder-tab-clone \{ display: inline-flex; align-items: center; gap: \.5em;/);
     assert.match(css, /\.binder-tab-clone small \{/);
 });
+
+/* A PINCH ON THE TREE (19-12, the owner's tablet): a tree shown whole stood still, and two fingers zoomed the PAGE. */
+test('two fingers on a tree zoom the tree, whole or not, never the page; zoomed past whole, a finger moves it', () => {
+    const ui = read('binder-ui.js');
+    const cv = ui.slice(ui.indexOf('function canvas('), ui.indexOf('/* Who is in the middle (circle)'));
+    assert.match(cv, /if \(pts\.size === 2 && v\) \{[^\n]*pinch = /, 'the pinch starts still or not');
+    assert.ok(cv.indexOf('pts.size >= 2 && pinch') < cv.indexOf("if (vp.hasAttribute?.('data-still')) {"), 'the pinch is read before the still rule');
+    assert.match(cv, /\['gesturestart', 'gesturechange'\]\) vp\.addEventListener\(t, \(e\) => e\.preventDefault\(\), \{ passive: false \}\)/);
+    assert.match(cv, /addEventListener\('touchmove', \(e\) => \{ if \(e\.touches\.length > 1 && e\.cancelable\) e\.preventDefault\(\); \}, \{ passive: false \}\)/);
+    assert.match(cv, /const stillCheck = \(\) => \{ if \(stillS !== null\) vp\.toggleAttribute\?\.\('data-still', v\.s <= stillS \* 1\.001\);/);
+    assert.match(cv, /v\.s = s1; clamp\(\); apply\(\); rel\.view = v; stillCheck\(\); \};/, 'every zoom, fingers or buttons, says whether it stands still');
+    assert.match(cv, /data-still'\) && !\(e\.ctrlKey \|\| e\.metaKey\)\)\) return;/, 'a trackpad pinch (ctrl+wheel) zooms the tree too');
+});
+
+
+/* #645: the undo of a link taken off shows its time going, and the page keeps room under it. */
+test('the undo of a link stays ten seconds with a shrinking bar, picked up where it was across a repaint; never over the card\'s end', () => {
+    const ui = read('binder-ui.js'); const css = read('binder-ui.css');
+    assert.match(ui, /const UNDO_MS = 10_000;/);
+    assert.match(ui, /class: 'binder-kin-undo-bar', 'aria-hidden': 'true', style: `animation-duration: \$\{UNDO_MS\}ms; animation-delay: -\$\{Math\.min\(UNDO_MS, Date\.now\(\) - \(ui\.undo\.at \?\? Date\.now\(\)\)\)\}ms`/);
+    assert.match(css, /@keyframes binder-undo-time \{ from \{ transform: scaleX\(1\); \} to \{ transform: scaleX\(0\); \} \}/);
+    assert.match(ui, /ui\.undo\?\.row === key \? \(placed = true, undo\) : null\);/, 'in its row, where the finger was');
+    assert.match(ui, /placed \? null : undo, \.\.\.linked\);/, 'its row gone with it: under the heading, never lost');
+    assert.match(css, /\.binder-kin-undo \{ position: relative; left: auto; bottom: auto; transform: none;/, 'over nothing');
+    assert.match(ui, /const back = \(\) => \{ if \(stillS !== null\) fit\(\); else whole\(\); baseS = v\.s; stillCheck\(\); \};/, '⤢ brings a still tree back to its own still frame');
+    assert.match(css, /\.binder-tree-vp\[data-zoomed\] \.binder-tree-back \{ display: block; \}/, 'zoomed in, a way back in sight');
+});

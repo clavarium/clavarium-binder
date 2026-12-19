@@ -1945,7 +1945,12 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const apply = () => { inner.style?.setProperty('transform', `translate(${v.x}px, ${v.y}px) scale(${v.s})`); hintsFollow(); };
         const clamp = () => { const vw = vp.clientWidth || 360; const vh = vp.clientHeight || 400; const m = 60;
             v.x = Math.min(vw - m, Math.max(m - W * v.s, v.x)); v.y = Math.min(vh - m, Math.max(m - H * v.s, v.y)); };
-        const zoomAt = (s, cx, cy) => { const s1 = Math.max(0.25, Math.min(1.6, s)); v.x = cx - (cx - v.x) * (s1 / v.s); v.y = cy - (cy - v.y) * (s1 / v.s); v.s = s1; clamp(); apply(); rel.view = v; };
+        /* A tree shown whole stands still (a finger scrolls the page); zoomed in past that, by fingers or by +, a finger
+           moves the tree, and back to whole it stands still again (19-12: a pinch zoomed the page, not the tree). */
+        let stillS = null; let baseS = null;
+        /* Zoomed in past how it opened: a ⤢ in the frame's corner, always in sight, to come back (#645, a phone). */
+        const stillCheck = () => { if (stillS !== null) vp.toggleAttribute?.('data-still', v.s <= stillS * 1.001); vp.toggleAttribute?.('data-zoomed', baseS !== null && v.s > baseS * 1.05); };
+        const zoomAt = (s, cx, cy) => { const s1 = Math.max(0.25, Math.min(1.6, s)); v.x = cx - (cx - v.x) * (s1 / v.s); v.y = cy - (cy - v.y) * (s1 / v.s); v.s = s1; clamp(); apply(); rel.view = v; stillCheck(); };
         const centreOn = (pt) => { const vw = vp.clientWidth; const vh = vp.clientHeight; v.x = vw / 2 - pt.x * v.s; v.y = vh / 2 - pt.y * v.s;
             /* A big tree opens with the person's parents' generation whole at the top, and no empty band below. */
             let from = pt.y - 3 * box.CH; let own;
@@ -1975,7 +1980,12 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 const cut = (dx) => seenNow.filter((b) => { const a = b.x * v.s + v.x + dx; const z = a + box.CW * v.s; return (a < L && z > L) || (a < R && z > R); }).length;
                 const room = Math.max(0, (R - L - (x1 - x0) * v.s) / 2); let best = 0; let bc = cut(0);
                 for (let dx = -Math.min(room, 80); dx <= Math.min(room, 80); dx += 2) { const c = cut(dx); if (c < bc || (c === bc && Math.abs(dx) < Math.abs(best))) { bc = c; best = dx; } }
-                v.x += best; }
+                v.x += best;
+                /* No empty band at the top: the cards in sight (those above sit off to the side, their names in the bar)
+                   start near the frame's top, lines going up, and the frame ends under the last row (#645, a phone). */
+                const inX = (keep.all ?? []).filter((b) => (b.x + box.CW) * v.s + v.x > 0 && b.x * v.s + v.x < vw);
+                if (inX.length) { const top = Math.min(...inX.map((b) => b.y)); const gap = top * v.s + v.y;
+                    if (gap > 48 && top <= pt.y) { v.y = 40 - top * v.s; px(vp, 'height', Math.min((H - top) * v.s + 52, Math.min(window.innerHeight * 0.72, 760))); } } }
             clamp(); apply(); hintsMake(); };
         /* KIN OUT OF SIGHT (19-12): the person's parents (and their partner's) above the frame, their children under
            it, named, an arrow pointing where they are; a tap brings them in sight. Made once, at opening (nothing jumps
@@ -2010,10 +2020,10 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const fit = () => {
             const vw = vp.clientWidth || 360; const free = Math.min(window.innerHeight * 0.72, 760);
             const keep = 16; /* the zoom buttons are under the frame (19-12: on every screen, over no card) */
-            if (fitAll && Math.min(1, (vw - keep) / W) >= 0.72) { vp.toggleAttribute?.('data-still', true); const room = vw - keep; const s1 = Math.min(1, room / W); v = { key, s: s1, x: 0, y: 0 }; px(vp, 'height', H * s1 + 24); /* whole: every card in sight from the start */ v.x = Math.max(8, (room - W * s1) / 2); v.y = 12; clamp(); apply(); rel.view = v; return; }
+            if (fitAll && Math.min(1, (vw - keep) / W) >= 0.72) { vp.toggleAttribute?.('data-still', true); const room = vw - keep; const s1 = Math.min(1, room / W); stillS = s1; v = { key, s: s1, x: 0, y: 0 }; px(vp, 'height', H * s1 + 24); /* whole: every card in sight from the start */ v.x = Math.max(8, (room - W * s1) / 2); v.y = 12; clamp(); apply(); rel.view = v; return; }
             const s = Math.min(1, vw / W, free / H);
             const still = s >= 0.72;
-            vp.toggleAttribute?.('data-still', still);
+            vp.toggleAttribute?.('data-still', still); stillS = still ? s : null;
             if (still) { px(vp, 'height', H * s + 2); v = { key, s, x: (vw - W * s) / 2, y: 0 }; apply(); rel.view = v; return; }
             const phone = vw < 560;
             /* A small tree, or a circle: opened whole, to the width (a finger zooms in); a big tree: on its person, readable. */
@@ -2027,7 +2037,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const tools = h('div', { class: 'binder-tree-tools' }, tool,
             h('button', { type: 'button', 'data-act': 'zoom-out', 'aria-label': w('zoom-out'), title: w('zoom-out'), onclick: () => zoomAt(v.s / 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '−'),
             h('button', { type: 'button', 'data-act': 'zoom-in', 'aria-label': w('zoom-in'), title: w('zoom-in'), onclick: () => zoomAt(v.s * 1.25, vp.clientWidth / 2, vp.clientHeight / 2) }, '+'),
-            h('button', { type: 'button', 'data-act': 'zoom-fit', 'aria-label': w('zoom-fit'), title: w('zoom-fit'), onclick: () => whole() }, '⤢'));
+            h('button', { type: 'button', 'data-act': 'zoom-fit', 'aria-label': w('zoom-fit'), title: w('zoom-fit'), onclick: () => back() }, '⤢'));
         /* THE WHOLE TREE, READABLE (19-12): whole if it stays readable; too big, every generation in height at a size
            one reads, on the person, the rest a slide away. */
         const whole = () => { const vw = vp.clientWidth; const free = Math.min(window.innerHeight * 0.72, 760);
@@ -2047,18 +2057,21 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const out = (sd) => (keep?.all ?? []).filter((b) => (sd === 'l' ? b.x * v.s + v.x < 0 : (b.x + box.CW) * v.s + v.x > vw));
             hintsMake(['l', 'r'].map((sd) => ({ side: sd, bar: above, list: out(sd), title: w('more-people').replace('{n}', out(sd).length), count: w('more-people').replace('{n}', out(sd).length) })), true);
             rel.view = v; };
+        const back = () => { if (stillS !== null) fit(); else whole(); baseS = v.s; stillCheck(); };
+        vp.append(h('button', { type: 'button', class: 'binder-tree-back', 'data-act': 'zoom-back', 'aria-label': w('zoom-fit'), title: w('zoom-fit'), onclick: () => back() }, '⤢'));
         const wrap = h('div', { class: 'binder-tree-wrap' }, above, vp, below, tools);
         /* tap-ok: a finger that moves pans, two pinch; a tap without moving opens the card under it. */
         const pts = new Map(); let moved = false; let pinch = null; let downOn = null;
-        vp.addEventListener('pointerdown', (e) => { downOn = e.target instanceof Element ? e.target.closest('.binder-tcard') : null; if (vp.hasAttribute?.('data-still') && e.pointerType !== 'mouse') { pts.clear(); moved = false; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); return; }
+        vp.addEventListener('pointerdown', (e) => { downOn = e.target instanceof Element ? e.target.closest('.binder-tcard') : null;
             pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (pts.size === 1) moved = false;
-            if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: v.s }; } });
+            /* Two fingers, still or not: the tree zooms, never the page. */
+            if (pts.size === 2 && v) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: v.s }; moved = true; } });
         vp.addEventListener('pointermove', (e) => {
             const p = pts.get(e.pointerId); if (!p || !v) return;
-            if (vp.hasAttribute?.('data-still')) { if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) moved = true; return; }
             const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-            if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 8) { if (!moved) { try { vp.setPointerCapture(e.pointerId); } catch { /* ok */ } } moved = true; }
             if (pts.size >= 2 && pinch) { const [a, b] = [...pts.values()]; const r = vp.getBoundingClientRect(); zoomAt(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); return; }
+            if (vp.hasAttribute?.('data-still')) { if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) moved = true; return; }
+            if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 8) { if (!moved) { try { vp.setPointerCapture(e.pointerId); } catch { /* ok */ } } moved = true; }
             if (moved) { v.x += dx; v.y += dy; clamp(); apply(); rel.view = v; }
         });
         const end = (e) => {
@@ -2069,10 +2082,13 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             }
         };
         vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
-        vp.addEventListener('wheel', (e) => { if (!v || vp.hasAttribute?.('data-still')) return; e.preventDefault(); const r = vp.getBoundingClientRect();
+        /* tap-ok: two fingers on the tree zoom the tree; Safari would zoom the page whatever touch-action says. */
+        for (const t of ['gesturestart', 'gesturechange']) vp.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+        vp.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+        vp.addEventListener('wheel', (e) => { if (!v || (vp.hasAttribute?.('data-still') && !(e.ctrlKey || e.metaKey))) return; e.preventDefault(); const r = vp.getBoundingClientRect();
             if (e.ctrlKey || e.metaKey) zoomAt(v.s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top); else { v.x -= e.deltaX; v.y -= e.deltaY; clamp(); apply(); rel.view = v; } }, { passive: false });
         requestAnimationFrame(() => { if (!vp.isConnected) return; if (v && v.key === key) { const vw = vp.clientWidth; const s = Math.min(1, vw / W, Math.min(window.innerHeight * 0.72, 760) / H);
-            if (s >= 0.72) fit(); else { px(vp, 'height', Math.min(window.innerHeight * 0.72, 760, H * v.s + 24)); apply(); } } else fit(); });
+            if (s >= 0.72) fit(); else { px(vp, 'height', Math.min(window.innerHeight * 0.72, 760, H * v.s + 24)); apply(); } } else fit(); if (v) { baseS = v.s; stillCheck(); } });
         return { wrap, centreOn: (pt) => { if (v) centreOn(pt); } };
     }
     /* Who is in the middle (circle) or in sight first (a phone): the card last opened in this list, else the last changed. */
@@ -2333,6 +2349,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     /* Labels offered for a free link, and the other side of those that have one. */
     const LABELS = ['friend', 'godparent', 'colleague', 'neighbour', 'guardian'];
     const BACK = { godparent: 'godchild', guardian: 'ward' };
+    const UNDO_MS = 10_000;
     function familyBox(l, r, kin, can) {
         if (!canTree(l) || !kin) return null;
         const others = (ui.data?.list?.id === l.id ? ui.data.records : []).filter((x) => x.id !== r.id && !x.archived);
@@ -2346,14 +2363,17 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             ...kin.siblings.filter((e) => e.id === id && e.kept).map(() => ({ from: r.id, kind: 'sibling', to: id })),
             ...kin.links.filter((e) => e.id === id).map((e) => ({ from: r.id, kind: 'other', to: id, label: e.own ?? e.label, ...(e.back ? { back: e.back } : {}) })),
             ...kin.linkedFrom.filter((e) => e.id === id).map((e) => ({ from: id, kind: 'other', to: r.id, label: e.label, ...(e.back ? { back: e.back } : {}) }))];
-        const unlink = (e) => { const redo = again(e.id); void soft(ask('unlink', { list: l.id, from: r.id, to: e.id })).then(() => { ui.open = null; const u = { card: r.id, title: e.title, redo }; ui.undo = u;
-            /* The undo stays a few seconds, then gets out of the way of the card (19-12). */
-            const t = setTimeout(() => { if (alive && ui.undo === u) { ui.undo = null; paint(); } }, 6000); t?.unref?.(); return refresh(); }); };
-        const chip = (e, { off = true, row = '' } = {}) => h('span', { class: 'binder-kin' },
+        const unlink = (e, key) => { const redo = again(e.id); void soft(ask('unlink', { list: l.id, from: r.id, to: e.id })).then(() => { ui.open = null; const u = { card: r.id, row: key, title: e.title, redo, at: Date.now() }; ui.undo = u;
+            /* The undo stays ten seconds, its bar shrinking to show it, then gets out of the way of the card (19-12, #645). */
+            const t = setTimeout(() => { if (alive && ui.undo === u) { ui.undo = null; paint(); } }, UNDO_MS); t?.unref?.(); return refresh(); }); };
+        const chip = (e, { off = true, row = '', key = '' } = {}) => h('span', { class: 'binder-kin' },
             h('button', { type: 'button', class: 'binder-text-btn', onclick: () => void openRecord(e.id, { from: r.title }) }, e.title),
             detailWord(e) ? h('small', { class: 'binder-dim' }, ` ${detailWord(e)}`) : null,
-            can && off ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('unlink')} · ${row}: ${e.title}`, title: w('unlink'), onclick: () => unlink(e) }, '×') : null);
-        const undo = ui.undo?.card === r.id ? h('p', { class: 'binder-kin-undo', role: 'status' }, `${w('unlinked')} : ${ui.undo.title} `,
+            can && off ? h('button', { type: 'button', class: 'binder-kin-off', 'aria-label': `${w('unlink')} · ${row}: ${e.title}`, title: w('unlink'), onclick: () => unlink(e, key) }, '×') : null);
+        /* Its bar goes on where it was across a repaint (a negative delay: the time already gone). */
+        const undo = ui.undo?.card === r.id ? h('p', { class: 'binder-kin-undo', role: 'status' },
+            h('span', { class: 'binder-kin-undo-bar', 'aria-hidden': 'true', style: `animation-duration: ${UNDO_MS}ms; animation-delay: -${Math.min(UNDO_MS, Date.now() - (ui.undo.at ?? Date.now()))}ms` }),
+            `${w('unlinked')} : ${ui.undo.title} `,
             h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': 'undo-unlink', onclick: () => { const u = ui.undo; ui.undo = null;
                 void soft(u.redo.reduce((p, a) => p.then(() => ask('link', { list: l.id, ...a })), Promise.resolve())).then(refresh); } }, w('undo'))) : null;
         /* The picker: a name searched among the cards of this list; the kind of link said before. */
@@ -2382,13 +2402,16 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             return h('div', { class: 'binder-kin-pick' }, h('div', { class: 'binder-row binder-edit' }, detail, since, label, dl), q, found,
                 h('button', { type: 'button', class: 'binder-text-btn binder-small', onclick: () => { ui.open = null; paint(); } }, w('cancel')));
         };
+        let placed = false;
         const row = (key, name, list, { add = true, off = true } = {}) => {
             if (!list.length && !(can && add)) return null;
             const open1 = ui.open === `pick:${key}`;
             return h('div', { class: 'binder-kin-row', 'data-kin': key }, h('span', { class: 'binder-kin-name' }, name),
-                h('div', { class: 'binder-kin-list' }, list.map((e) => chip(e, { off: off && (key !== 'siblings' || !!e.kept), row: name })),
+                h('div', { class: 'binder-kin-list' }, list.map((e) => chip(e, { off: off && (key !== 'siblings' || !!e.kept), row: name, key })),
                     can && add && !open1 ? h('button', { type: 'button', class: 'binder-kin-add', 'data-act': `pick-${key}`, 'aria-label': `${name || w('linked-people')}: ${w('choose-person')}`, title: w('choose-person'), onclick: () => { ui.open = `pick:${key}`; paint(); } }, list.length ? '+' : `+ ${w('choose-person')}`) : null),
-                open1 ? picker(key) : null);
+                open1 ? picker(key) : null,
+                /* #645: the undo where the finger just was, in its row -- over nothing, never a box over the card. */
+                ui.undo?.row === key ? (placed = true, undo) : null);
         };
         const groups = new Map();
         for (const e of [...kin.links, ...kin.linkedFrom]) { const lb = e.label || '—'; if (!groups.has(lb)) groups.set(lb, []); groups.get(lb).push(e); }
@@ -2398,15 +2421,16 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         const meRow = h('p', { class: 'binder-kin-me' },
             h('button', { type: 'button', class: 'binder-ghost binder-small', 'data-act': mine ? 'not-me' : 'is-me', 'aria-pressed': String(mine), onclick: () => setMe(mine ? null : r.id) }, w(mine ? 'not-me' : 'is-me')),
             h('span', { class: 'binder-kin-me-hint' }, w('me-private')));
-        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), meRow, undo,
-            row('parents', w('parents'), kin.parents),
+        const fam = [row('parents', w('parents'), kin.parents),
             row('partners', w('partner'), kin.partners),
             row('children', w('children'), kin.children),
             /* Brothers and sisters come from the parents; one whose parents are not known is linked here. */
-            kin.siblings.length || !kin.parents.length ? row('siblings', w('siblings'), kin.siblings) : null,
-            h('h3', { class: 'binder-kin-h' }, w('linked-people')),
-            ...[...groups].map(([lb, list]) => row(`g:${lb}`, cap(lb), list, { add: false })),
-            row('links', groups.size ? '' : w('none-yet'), [], { add: true }));
+            kin.siblings.length || !kin.parents.length ? row('siblings', w('siblings'), kin.siblings) : null];
+        const linked = [...[...groups].map(([lb, list]) => row(`g:${lb}`, cap(lb), list, { add: false })),
+            row('links', groups.size ? '' : w('none-yet'), [], { add: true })];
+        /* Its row gone with the last of it (a group of one): the undo where that group was, under the heading. */
+        return h('section', { class: 'binder-sec binder-kin-box' }, h('h3', {}, w('family')), meRow, ...fam,
+            h('h3', { class: 'binder-kin-h' }, w('linked-people')), placed ? null : undo, ...linked);
     }
     function datesBox(l, r, kin, can) {
         if (!canTree(l)) return null;
