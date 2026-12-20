@@ -1877,7 +1877,7 @@ test('the Relations view: offered on a People list alone; the tree drawn, a card
         const b2 = mount(root, { call: async (op, args) => k.act(op, args, ME), lang: 'en', place: { list: l.id } });
         await settle();
         const tab = all(root, (e) => e.attrs['data-view'] === 'tree')[0];
-        assert.ok(tab, 'a People list offers its relations'); assert.equal(tab.textContent, 'relations');
+        assert.ok(tab, 'a People list offers its relations'); assert.equal(tab.textContent, '⚭relations', 'its sign, then its word (19-12: one line of views on a phone)');
         tab.on.click(); await settle();
         const cards = all(root, (e) => (e.attrs.class ?? '').startsWith('binder-tcard') && e.attrs['data-record']);
         assert.deepEqual(cards.map((e) => e.attrs['data-record']).sort(), [a, b, c].sort());

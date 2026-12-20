@@ -249,5 +249,16 @@
   "me-tag": "Moi",
   "is-me": "C’est moi",
   "not-me": "Ce n’est pas moi",
-  "me-private": "Visible par vous seul"
+  "me-private": "Visible par vous seul",
+  "binders-in-all": "Classeur · {n} au total",
+  "binders-n": "Classeurs ({n})",
+  "binders-all": "Tous",
+  "binders-recent": "Récents",
+  "binders-find": "Chercher un classeur",
+  "binders-none": "Aucun classeur de ce nom",
+  "close": "Fermer",
+  "cards-n": "{n} fiches",
+  "cards-1": "1 fiche",
+  "binders-found": "{n} classeurs trouvés",
+  "binders-found-1": "1 classeur trouvé"
 }

@@ -234,5 +234,16 @@
   "me-tag": "Me",
   "is-me": "This is me",
   "not-me": "Not me",
-  "me-private": "Only you see this"
+  "me-private": "Only you see this",
+  "binders-in-all": "Binder · {n} in all",
+  "binders-n": "Binders ({n})",
+  "binders-all": "All",
+  "binders-recent": "Recent",
+  "binders-find": "Find a binder",
+  "binders-none": "No binder by that name",
+  "close": "Close",
+  "cards-n": "{n} cards",
+  "cards-1": "1 card",
+  "binders-found": "{n} binders found",
+  "binders-found-1": "1 binder found"
 }
