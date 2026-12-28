@@ -1444,7 +1444,7 @@ test('two binders clicked quickly: the last one asked is drawn, never the late a
         await wait(1);
         const back = tab(batches.title || 'Batches') ?? all(root, (e) => e.attrs.role === 'tab')[0];
         back.on.click?.({ preventDefault() {}, stopPropagation() {} });
-        await wait(20);   /* its list read, its slow « show » on the way */
+        await wait(20);   /* its list read, its slow "show" on the way */
         tab('Clients').on.click?.({ preventDefault() {}, stopPropagation() {} });
         await wait(150);
         assert.equal(b.state.at, clients.id);

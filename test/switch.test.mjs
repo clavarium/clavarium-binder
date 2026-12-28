@@ -1,6 +1,6 @@
-/* THE BINDERS AT SCALE (19-12, the owner, « comme les images »): narrow, the binder's title is a button « Binder · 12 in
-   all / Courses ▾ » opening a sheet from below; wide, the tabs and « All ▾ » at their end open the SAME sheet. In it:
-   a search from 8 binders, the recent ones, then all of them A to Z with their counts; « Close », Escape, the focus
+/* THE BINDERS AT SCALE (19-12, the owner, "comme les images"): narrow, the binder's title is a button "Binder · 12 in
+   all / Courses ▾" opening a sheet from below; wide, the tabs and "All ▾" at their end open the SAME sheet. In it:
+   a search from 8 binders, the recent ones, then all of them A to Z with their counts; "Close", Escape, the focus
    kept inside and given back, the page's Back closes it. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,7 +58,7 @@ test('one sheet for both: the title button (narrow) and « All ▾ » (wide) ope
     assert.match(css, /\.binder-seg-icons/);
 });
 
-/* 20-12, the accessibility and one-hand reviews: counts said as cards, the search's result said, « Close » under the thumb,
+/* 20-12, the accessibility and one-hand reviews: counts said as cards, the search's result said, "Close" under the thumb,
    the binder shown marked ✓ wherever it is listed (Recent and All). */
 test('the sheet speaks: « 3 fiches », the number found; « Fermer » at its foot; the binder shown ticked in both parts', () => {
     const ui = read('binder-ui.js');

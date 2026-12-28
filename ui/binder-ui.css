@@ -42,7 +42,7 @@
 /* A binder's mark: a cover and its spine. */
 .binder-mark { display: inline-block; flex: none; width: .8em; height: 1em; border: 2px solid currentColor; border-left-width: 4px; border-radius: 2px 3px 3px 2px; opacity: .75; box-sizing: border-box; }
 .binder-tabs button[aria-selected="true"] .binder-mark { color: var(--binder-action); opacity: 1; }
-/* Wide: « All ▾ » after the tabs. Narrow: the binder's title is a button, « Binder · 12 in all / Courses ▾ » (19-12). */
+/* Wide: "All ▾" after the tabs. Narrow: the binder's title is a button, "Binder · 12 in all / Courses ▾" (19-12). */
 .binder-all { flex: none; border: 1px solid var(--binder-line); background: transparent; border-radius: 999px; padding: .35em .9em; white-space: nowrap; color: var(--binder-text); margin-bottom: .4rem; }
 .binder-top[data-one] .binder-all, .binder-top[data-one] .binder-switch { display: none; }
 .binder .binder-switch { display: none; flex: 1; min-width: 0; align-items: center; gap: .7rem; text-align: left; border: 1px solid var(--binder-line); border-radius: 12px;
@@ -58,7 +58,7 @@
   .binder .binder-switch { display: flex; }
   .binder-top:not([data-one]) { box-shadow: none; }
   .binder-top:not([data-one]) ~ .binder-bar h2 { display: none; }
-  /* The views on one line, a sign over each word; « + Card » and « … » below them. */
+  /* The views on one line, a sign over each word; "+ Card" and "…" below them. */
   .binder-bar .binder-seg-icons { display: flex; flex: 1 1 100%; flex-wrap: nowrap; }
   .binder .binder-seg-icons button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: .75rem; padding: .4em .15em; min-height: 44px; }
   .binder-seg-icons .binder-seg-i { margin: 0; font-size: 1.15rem; }

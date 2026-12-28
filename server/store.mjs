@@ -143,7 +143,7 @@ export const LINK_KINDS = Object.freeze(['parent', 'child', 'partner', 'sibling'
 export const LINKS_MAX = 50;
 export const DATES_MAX = 50;
 const strip = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-/* The kind of a link as said in words, in English or in French: "mother" is a parent, "épouse" a partner. */
+/* The kind of a link as said in words, in English or in French: "mother" is a parent, "epouse" a partner. */
 const KIND_WORDS = { parent: ['parent', 'parents', 'father', 'mother', 'dad', 'mum', 'mom', 'pere', 'mere'], child: ['child', 'children', 'son', 'daughter', 'enfant', 'fils', 'fille'],
     partner: ['partner', 'partners', 'spouse', 'husband', 'wife', 'conjoint', 'conjointe', 'epoux', 'epouse', 'mari', 'femme', 'compagnon', 'compagne'],
     sibling: ['sibling', 'siblings', 'brother', 'sister', 'brothers', 'sisters', 'frere', 'freres', 'soeur', 'sœur', 'soeurs', 'sœurs', 'fratrie'], other: ['other', 'autre'] };
@@ -158,7 +158,7 @@ export const detailOf = (word, kind) => {
     return d;
 };
 /* A day as genealogy knows it: 1985-06-01, 1985-06 or 1985, maybe approximate -- "about 1850", "before 1900",
-   "after 1850" (GEDCOM's ABT, BEF, AFT; said in French too: vers, avant, après; ~ < > for short). Kept in English
+   "after 1850" (GEDCOM's ABT, BEF, AFT; said in French too: vers, avant, apres; ~ < > for short). Kept in English
    words, shown in the page's language. */
 const APPROX = [['about', ['about', 'abt', 'circa', 'ca', 'c.', 'vers', 'env', 'env.', 'environ', '~']], ['before', ['before', 'bef', 'avant', 'av.', '<']], ['after', ['after', 'aft', 'apres', 'ap.', '>']]];
 export function dayPart(v) {

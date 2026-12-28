@@ -107,7 +107,7 @@ const THEMED = ['--binder-bg', '--binder-text', '--binder-dim', '--binder-line',
 function themed(clone, from) {
     try { const cs = getComputedStyle(from); for (const v of THEMED) { const x = cs.getPropertyValue(v); if (x) clone.style.setProperty(v, x.trim()); } } catch { /* the defaults */ }
 }
-/* THE BINDERS TO CHOOSE FROM (19-12, the owner: 5, 10, 20 of them on a phone): the sheet the title or « All ▾ » opens.
+/* THE BINDERS TO CHOOSE FROM (19-12, the owner: 5, 10, 20 of them on a phone): the sheet the title or "All ▾" opens.
    From 8 binders, a search and the three last opened (known ones only); then every binder, A to Z; a search keeps
    the names that have it, accents and case aside, and hides the recent part. */
 const folded = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -118,7 +118,7 @@ export function binderChoices(lists, { recent = [], query = '', lang = 'en' } = 
     return { search: many, recent: many && !q ? [...new Set(recent)].map((id) => byId.get(id)).filter(Boolean).slice(0, 3) : [], all };
 }
 /* A state's name as the binder view shows it, in the page's language (a list made in English says "Proposed";
-   a French page says « Proposé »): for a host showing states outside the binder (a side panel). */
+   a French page says "Propose"): for a host showing states outside the binder (a side panel). */
 export const stateLabel = (st, words = {}) => (st ? words[`state:${st.name}`] ?? st.name : '');
 
 export function stateShown(l, r) {
@@ -479,7 +479,7 @@ export function lifeOf(r, words = {}) {
     return `° ${b ?? '?'}${d || r.fields?.died ? ` – † ${d ?? '?'}` : ''}`;
 }
 /* A family line's name: the birth name if given, else the last word of the name itself -- notes written in the
-   title left out (after a comma, in brackets or quotes: "John Smith (mason)", "Ann « Granny »"); a name of one
+   title left out (after a comma, in brackets or quotes: "John Smith (mason)", "Ann "Granny""); a name of one
    word (a first name, "Ann and Paul") gives none. */
 export function familyName(r) { if (r.fields?.maiden) return String(r.fields.maiden).trim();
     /* A couple on one card ("Ann and Paul Smith"): the name after the last "and" is the one that counts. */
@@ -927,7 +927,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     const top = () => h('div', { class: 'binder-top', 'data-one': ui.lists.length === 1 ? '' : null },
         tabsDnd(h('div', { class: 'binder-tabs', role: 'tablist', 'aria-label': w('lists') }, ui.lists.map((l) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(l.id === ui.at), 'data-list': l.id,
             onclick: () => pick(l.id) }, mark(), h('span', { class: 'binder-tab-name' }, l.title), h('small', {}, String(l.count)))))),
-        /* Wide: « All ▾ » after the tabs; narrow: the binder's title is the button (19-12). Both open the one sheet. */
+        /* Wide: "All ▾" after the tabs; narrow: the binder's title is the button (19-12). Both open the one sheet. */
         h('button', { type: 'button', class: 'binder-all', 'data-act': 'binders', 'aria-haspopup': 'dialog', 'aria-expanded': String(ui.open === 'binders'), 'aria-label': w('binders-n').replace('{n}', ui.lists.length), onclick: (e) => openSheet(e.currentTarget) }, `${w('binders-all')} ▾`),
         h('button', { type: 'button', class: 'binder-switch', 'data-act': 'binders', 'aria-haspopup': 'dialog', 'aria-expanded': String(ui.open === 'binders'), onclick: (e) => openSheet(e.currentTarget) },
             mark(), h('span', { class: 'binder-switch-text' }, h('small', {}, w('binders-in-all').replace('{n}', ui.lists.length)), h('b', {}, ui.lists.find((l) => l.id === ui.at)?.title ?? '')),
@@ -1226,7 +1226,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
     /* THE MATRIX: urgency across (→), importance up (↑); a point's HUE says who owns it
        (gold = me, one colour per person, grey = nobody), its SIZE says the charge, and a thin
        neutral ARC on my own points says how delegable each is. The legend is clickable: a tap
-       hides/shows a category (or the arcs); quick chips cadrent moi / délégué. A point opens a
+       hides/shows a category (or the arcs); quick chips cadrent moi / delegue. A point opens a
        short card with a tail; the rest wait below, "to place". */
     function asMatrix(l, records) {
         const done = l.states.find((s) => s.done);
@@ -1780,7 +1780,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
                 del(a)))) : null,
             attachForm ?? (can ? h('button', { type: 'button', class: 'binder-text-btn', 'data-act': 'show-attach', onclick: () => set('attach') }, `+ ${w('attach')}`) : null)) : null;
 
-        /* What is empty, offered in one quiet line: "+ Ajouter : description · échéance · responsable · pièce jointe · champ". */
+        /* What is empty, offered in one quiet line: "+ Ajouter : description · echeance · responsable · piece jointe · champ". */
         const low = (k) => w(k).toLocaleLowerCase(lang);
         const offers = can ? [
             !r.description && ui.open !== 'description' ? ['description', low('description'), () => set('description')] : null,
@@ -2143,8 +2143,8 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         for (const p of t.people) if (!done.has(p.id)) lis.push(item(p.id));
         return h('nav', { class: 'binder-tree-outline', 'aria-label': w('tree-list') }, h('h3', {}, w('tree-list')), h('ul', {}, lis));
     }
-    /* THE DISPLAY STYLE (19-12): Détaillé (cards) or Compact (small boxes, as drawn by hand); a person's choice
-       for each binder, kept on this device; Détaillé until they choose -- a big tree only suggests Compact, once. */
+    /* THE DISPLAY STYLE (19-12): Detaille (cards) or Compact (small boxes, as drawn by hand); a person's choice
+       for each binder, kept on this device; Detaille until they choose -- a big tree only suggests Compact, once. */
     const styleKey = (l, what) => `binder.tree.${what}.${(people() || []).find((p) => p.me)?.id ?? 'me'}.${l.id}`;
     const store = (k2, v2) => { try { if (v2 === undefined) return globalThis.localStorage?.getItem(k2) ?? null; globalThis.localStorage?.setItem(k2, v2); } catch { /* private mode */ } return null; };
     const COMPACT_OFFER = 40;
@@ -2498,9 +2498,9 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
         syncSheet();
     }
 
-    /* THE SHEET OF THE BINDERS (19-12): opened by the title (narrow) or « All ▾ » (wide); out of the binder's box (a
+    /* THE SHEET OF THE BINDERS (19-12): opened by the title (narrow) or "All ▾" (wide); out of the binder's box (a
        fixed layer over the page), kept across repaints (its search, its focus); a dialog: the focus kept in it,
-       Escape and « Close » close it, the page's Back too (its place said: 'binders'); the focus back on its button. */
+       Escape and "Close" close it, the page's Back too (its place said: 'binders'); the focus back on its button. */
     const RECENT_KEY = 'binder-recent';
     let recentAt = null; let sheet = null; let sheetFill = null; let sheetFrom = null;
     const recentIds = () => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -2523,7 +2523,7 @@ export function mount(root, { call, words = {}, lang = 'en', people = () => [], 
             const find = h('input', { type: 'search', class: 'binder-sheet-find', placeholder: w('binders-find'), 'aria-label': w('binders-find'), autocomplete: 'off', spellcheck: 'false' });
             find.addEventListener('input', () => { ui.sheetQ = find.value; sheetFill(); });
             const body = h('div', { class: 'binder-sheet-body' });
-            /* What a search found, said (politely) to a screen reader; « Close » at the foot, under the thumb (20-12). */
+            /* What a search found, said (politely) to a screen reader; "Close" at the foot, under the thumb (20-12). */
             const found = h('p', { class: 'binder-sr', 'aria-live': 'polite' });
             const cardsWord = (n) => (Number(n) === 1 ? w('cards-1') : w('cards-n').replace('{n}', String(n ?? 0)));
             const panel = h('div', { class: 'binder-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
